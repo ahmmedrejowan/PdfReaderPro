@@ -1,13 +1,9 @@
 name: CI
 
 on:
-  push:
-    branches: [master]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-  # Contributor PRs target feature, so they get the same checks as master.
+  # Pushes do not start this; run it by hand from the Actions tab.
+  workflow_dispatch:
+  # Contributor PRs target feature, so they get these checks.
   pull_request:
     branches: [master, feature]
     paths-ignore:
