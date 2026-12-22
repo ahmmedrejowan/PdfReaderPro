@@ -433,7 +433,7 @@ class FileOperationsTest {
 
         val path = FileOperations.copyContentUriToCache(context, uri)!!
 
-        assertTrue(path.endsWith("shared_pdfs/report.pdf"))
+        assertTrue(File(path).invariantSeparatorsPath.endsWith("shared_pdfs/report.pdf"))
         assertEquals("%PDF-1.4 report", File(path).readText())
     }
 

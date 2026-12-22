@@ -52,7 +52,11 @@ object FileOperations {
             }
 
             // Different file or doesn't exist - overwrite
-            tempFile.renameTo(destFile)
+            // Not every filesystem lets a rename replace an existing file.
+            if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+            }
             Timber.d("Cached new file: ${destFile.absolutePath}")
             destFile.absolutePath
         } catch (e: Exception) {
