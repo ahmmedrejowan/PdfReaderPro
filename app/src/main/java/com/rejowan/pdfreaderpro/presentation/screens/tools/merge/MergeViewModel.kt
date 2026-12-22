@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.util.UUID
 import java.text.SimpleDateFormat
 import com.rejowan.pdfreaderpro.R
 import java.util.Date
@@ -105,7 +106,9 @@ class MergeViewModel(
         viewModelScope.launch {
             val skippedPasswordProtected = mutableListOf<String>()
 
-            val newFiles = uris.mapNotNull { uri ->
+            // Each pick is copied afresh, so a repeat is recognised by where it came from.
+            val alreadyPicked = _state.value.selectedFiles.map { it.uri }.toSet()
+            val newFiles = uris.distinct().filterNot { it in alreadyPicked }.mapNotNull { uri ->
                 try {
                     val path = getPathFromUri(uri)
                     if (path != null && File(path).exists()) {
@@ -431,7 +434,8 @@ class MergeViewModel(
         return try {
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
             val fileName = getFileNameFromUri(uri) ?: "temp_${System.currentTimeMillis()}.pdf"
-            val cacheFile = File(context.cacheDir, "merge_temp/$fileName")
+            // A folder of its own, so two documents with the same name do not share a copy.
+            val cacheFile = File(context.cacheDir, "merge_temp/${UUID.randomUUID()}/$fileName")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->
