@@ -9,7 +9,8 @@ import android.os.ParcelFileDescriptor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rejowan.pdfreaderpro.domain.repository.PdfToolsRepository
-import com.rejowan.pdfreaderpro.util.FileOperations
+import com.rejowan.pdfreaderpro.util.replaceFailureMessage
+import com.rejowan.pdfreaderpro.util.replaceOriginal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -253,13 +254,13 @@ class CompressViewModel(
                     // If overwriting, replace the original file
                     if (tempPath != null) {
                         try {
-                            FileOperations.replaceFile(context, File(tempPath), File(outputPath))
+                            pdfToolsRepository.replaceOriginal(context, File(tempPath), File(outputPath), sourceFile.pageCount)
                         } catch (e: Exception) {
                             Timber.e(e, "Failed to replace original file")
                             _state.update {
                                 it.copy(
                                     isProcessing = false,
-                                    error = context.getString(R.string.error_failed_replace_original)
+                                    error = context.replaceFailureMessage(e)
                                 )
                             }
                             return@launch
