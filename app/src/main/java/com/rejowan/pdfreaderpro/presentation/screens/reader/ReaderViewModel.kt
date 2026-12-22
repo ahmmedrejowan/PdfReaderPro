@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rejowan.pdfreaderpro.util.SafeWrite
 import com.rejowan.pdfreaderpro.R
 import com.rejowan.pdfreaderpro.data.local.PasswordStorage
 import com.rejowan.pdfreaderpro.data.local.database.dao.AnnotationDao
@@ -1742,10 +1743,8 @@ class ReaderViewModel(
                     return@launch
                 }
                 val sourceFile = File(pdfPath)
-                applicationContext.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                    sourceFile.inputStream().use { inputStream ->
-                        inputStream.copyTo(outputStream)
-                    }
+                SafeWrite.toUri(applicationContext, uri) { output ->
+                    sourceFile.inputStream().use { it.copyTo(output) }
                 }
                 _events.send(ReaderEvent.ShowMessage("Document saved successfully"))
             } catch (e: Exception) {
@@ -1771,9 +1770,11 @@ class ReaderViewModel(
             _state.update { it.copy(isBakingHighlights = true) }
             try {
                 val written = withContext(Dispatchers.IO) {
-                    applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                        HighlightBaker.bake(File(pdfPath), output, highlights)
-                    } ?: throw IOException("Could not open the destination file")
+                    var baked = 0
+                    SafeWrite.toUri(applicationContext, uri, SafeWrite::requireReadablePdf) { output ->
+                        baked = HighlightBaker.bake(File(pdfPath), output, highlights)
+                    }
+                    baked
                 }
                 _events.send(
                     ReaderEvent.ShowMessage(
@@ -1829,9 +1830,9 @@ class ReaderViewModel(
                             .unlockPdf(pdfPath, staged.absolutePath, password)
                             .getOrThrow()
 
-                        applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                        SafeWrite.toUri(applicationContext, uri) { output ->
                             staged.inputStream().use { it.copyTo(output) }
-                        } ?: throw IOException("Could not open the destination file")
+                        }
                     } finally {
                         staged.delete()
                     }
@@ -2124,9 +2125,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                        output.write(bytes)
-                    } ?: throw IOException("Could not open the destination file")
+                    SafeWrite.toUri(applicationContext, uri) { it.write(bytes) }
                 }
                 _events.send(
                     ReaderEvent.ShowMessage(applicationContext.getString(R.string.sign_done))
