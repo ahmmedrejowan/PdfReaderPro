@@ -1734,6 +1734,13 @@ class ReaderViewModel(
     fun saveToUri(uri: android.net.Uri) {
         viewModelScope.launch {
             try {
+                // Unsaved signatures exist only in the viewer, so a copy of the
+                // file on disk would lose them.
+                if (signatureDao.get(pdfPath).isNotEmpty()) {
+                    pdfViewer?.editor?.signatureOn = false
+                    requestSignedCopy(uri)
+                    return@launch
+                }
                 val sourceFile = File(pdfPath)
                 applicationContext.contentResolver.openOutputStream(uri)?.use { outputStream ->
                     sourceFile.inputStream().use { inputStream ->

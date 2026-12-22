@@ -1685,6 +1685,19 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `saving a copy with unsaved signatures serialises the signed document`() = runTest {
+        coEvery { signatureDao.get(testPdfPath) } returns
+            listOf(storedSignature(id = 7L, page = 4))
+        val vm = createViewModel()
+        attachViewer(vm)
+
+        vm.saveToUri(mockUri)
+        advanceUntilIdle()
+
+        verify { viewer.downloadFile() }
+    }
+
+    @Test
     fun `asking for a signed copy has the viewer serialise the document`() = runTest {
         val vm = createViewModel()
         attachViewer(vm)

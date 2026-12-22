@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Untranslated Text** - Sort options, folder counts and page counts in file info were always in English; they now follow the app's language, and the Watermark page option no longer shows a placeholder. The file selection bar on Home and Folders is translated too
+- **Save As and Signatures** - "Save as" in the reader keeps signatures that have not been saved yet, instead of copying the file without them (#104)
 
 ---
 
