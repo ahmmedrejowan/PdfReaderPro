@@ -165,6 +165,53 @@ class SafeWriteTest {
         assertEquals("%PDF-1.4 the new contents", target.readText())
     }
 
+    /** A storage app that refuses "wt" and, with "w", keeps what it does not write over. */
+    private fun keepsItsTail(file: File) {
+        every { context.contentResolver.openOutputStream(uri, "wt") } throws
+            IllegalArgumentException("Unsupported mode")
+        every { context.contentResolver.openOutputStream(uri, "w") } answers {
+            object : OutputStream() {
+                private val written = java.io.ByteArrayOutputStream()
+                override fun write(b: Int) = written.write(b)
+                override fun close() {
+                    val new = written.toByteArray()
+                    val old = file.readBytes()
+                    file.writeBytes(new + old.drop(new.size).toByteArray())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a shorter save that leaves the old end behind is undone and reported`() {
+        val old = "%PDF-1.4 a much longer document than the one saved over it"
+        target.writeText(old)
+        destination(target)
+        keepsItsTail(target)
+        every { context.getString(any()) } returns "not saved correctly"
+
+        val outcome = runCatching { save(source) }
+
+        assertEquals("not saved correctly", outcome.exceptionOrNull()?.message)
+        assertEquals(old, target.readText())
+    }
+
+    @Test
+    fun `a save that cannot be read back is not reported as done`() {
+        destination(target)
+        keepsItsTail(target)
+        var reads = 0
+        every { context.contentResolver.openInputStream(uri) } answers {
+            if (reads++ > 0) throw IOException("gone")
+            ByteArrayInputStream(target.readBytes())
+        }
+        every { context.getString(any()) } returns "could not be checked"
+
+        val outcome = runCatching { save(source) }
+
+        assertEquals("could not be checked", outcome.exceptionOrNull()?.message)
+    }
+
     @Test
     fun `no working files are left behind`() {
         destination(target)

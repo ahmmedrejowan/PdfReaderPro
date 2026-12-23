@@ -11,6 +11,7 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /** Writes a document to a destination the user picked, which may be the document itself. */
@@ -53,6 +54,9 @@ object SafeWrite {
 
             try {
                 write(context, uri, staged)
+            } catch (e: SaveUncheckedException) {
+                // The write may well be good, so it is not undone.
+                throw e
             } catch (e: Exception) {
                 if (previous.length() > 0) {
                     try {
@@ -99,7 +103,34 @@ object SafeWrite {
                 runCatching { output.channel.truncate(output.channel.position()) }
             }
         }
+        // With "w" some storage apps keep the end of a longer file, and a PDF is read
+        // from its end. So what is there now is compared with what was written.
+        if (plain) requireSameAsWritten(context, uri, from)
     }
+
+    private fun requireSameAsWritten(context: Context, uri: Uri, written: File) {
+        val same = try {
+            val there = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Nothing to read back")
+            there.buffered().use { saved ->
+                written.inputStream().buffered().use { wanted -> sameBytes(saved, wanted) }
+            }
+        } catch (e: Exception) {
+            throw SaveUncheckedException(context.getString(R.string.error_save_unchecked), e)
+        }
+        if (!same) throw IOException(context.getString(R.string.error_save_differs))
+    }
+
+    private fun sameBytes(first: InputStream, second: InputStream): Boolean {
+        while (true) {
+            val byte = first.read()
+            if (byte != second.read()) return false
+            if (byte == -1) return true
+        }
+    }
+
+    private class SaveUncheckedException(message: String, cause: Throwable) :
+        IOException(message, cause)
 
     /** The old content of [uri], moved out of the cache. Left in place if it cannot be. */
     private fun moveWherePeopleCanReachIt(
