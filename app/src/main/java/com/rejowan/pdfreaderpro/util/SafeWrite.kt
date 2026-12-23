@@ -2,11 +2,14 @@ package com.rejowan.pdfreaderpro.util
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.provider.OpenableColumns
 import com.rejowan.pdfreaderpro.R
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfReader
 import timber.log.Timber
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 
@@ -16,16 +19,19 @@ object SafeWrite {
     /**
      * [produce] writes the new content, which is completed in a working file before the
      * destination is touched, and [check] may reject it there. If writing the destination
-     * then fails, what it held before is put back.
+     * then fails, what it held before is put back. If that fails too, the old content is
+     * moved to [keepIn] and [OriginalKeptException] says where it is.
      */
     fun toUri(
         context: Context,
         uri: Uri,
         check: (File) -> Unit = {},
+        keepIn: () -> File = ::keptFolder,
         produce: (OutputStream) -> Unit
     ) {
         val staged = File.createTempFile("save_", ".tmp", context.cacheDir)
         val previous = File.createTempFile("previous_", ".tmp", context.cacheDir)
+        var onlyCopyLeft = false
         try {
             staged.outputStream().use(produce)
             if (staged.length() == 0L) throw IOException("There was nothing to save")
@@ -49,14 +55,22 @@ object SafeWrite {
                 write(context, uri, staged)
             } catch (e: Exception) {
                 if (previous.length() > 0) {
-                    runCatching { write(context, uri, previous) }
-                        .onFailure { Timber.e(it, "Could not restore the destination") }
+                    try {
+                        write(context, uri, previous)
+                    } catch (restoring: Exception) {
+                        e.addSuppressed(restoring)
+                        onlyCopyLeft = true
+                        val kept = moveWherePeopleCanReachIt(context, uri, previous, keepIn)
+                        throw OriginalKeptException(
+                            kept, e, context.getString(R.string.error_original_kept, kept.path)
+                        )
+                    }
                 }
                 throw e
             }
         } finally {
             staged.delete()
-            previous.delete()
+            if (!onlyCopyLeft) previous.delete()
         }
     }
 
@@ -68,9 +82,51 @@ object SafeWrite {
     }
 
     private fun write(context: Context, uri: Uri, from: File) {
-        // "wt" empties the destination first; plain "w" may leave the end of a longer file.
-        context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
-            from.inputStream().use { it.copyTo(output) }
+        // "wt" empties the destination first. Some storage apps refuse that mode, and
+        // for them plain "w" is used, cutting off anything left of a longer file.
+        val resolver = context.contentResolver
+        var plain = false
+        val stream = try {
+            resolver.openOutputStream(uri, "wt")
+        } catch (e: Exception) {
+            Timber.d(e, "The destination cannot be opened with wt")
+            plain = true
+            resolver.openOutputStream(uri, "w")
         } ?: throw IOException("Could not open the destination file")
+        stream.use { output ->
+            from.inputStream().use { it.copyTo(output) }
+            if (plain && output is FileOutputStream) {
+                runCatching { output.channel.truncate(output.channel.position()) }
+            }
+        }
     }
+
+    /** The old content of [uri], moved out of the cache. Left in place if it cannot be. */
+    private fun moveWherePeopleCanReachIt(
+        context: Context,
+        uri: Uri,
+        previous: File,
+        keepIn: () -> File
+    ): File = runCatching {
+        val folder = keepIn().apply { mkdirs() }
+        val name = runCatching {
+            context.contentResolver
+                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
+        val kept = FileOperations.freeOriginalName(
+            folder, File(name ?: "document").nameWithoutExtension
+        )
+        previous.copyTo(kept)
+        previous.delete()
+        kept
+    }.getOrElse {
+        Timber.e(it, "Could not move the old content out of the cache")
+        previous
+    }
+
+    private fun keptFolder() = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+        "PdfReaderPro"
+    )
 }

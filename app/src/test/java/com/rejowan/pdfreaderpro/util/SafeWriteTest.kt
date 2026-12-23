@@ -118,6 +118,53 @@ class SafeWriteTest {
         assertEquals("%PDF-1.4 what was there", target.readText())
     }
 
+    private fun saveKeepingIn(folder: () -> File) =
+        SafeWrite.toUri(context, uri, keepIn = folder) { out ->
+            source.inputStream().use { it.copyTo(out) }
+        }
+
+    @Test
+    fun `when the old content cannot be put back it is kept and named`() {
+        destination(target)
+        failingWrites = 2
+        every { context.getString(any(), any()) } answers {
+            "kept at " + secondArg<Array<Any>>().single()
+        }
+        val documents = folder.newFolder("documents")
+
+        val outcome = runCatching { saveKeepingIn { documents } }
+
+        val kept = File(documents, "document (original).pdf")
+        assertEquals("%PDF-1.4 what was there", kept.readText())
+        assertEquals("kept at ${kept.path}", outcome.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `an old content that cannot be moved is left where it is`() {
+        destination(target)
+        failingWrites = 2
+        every { context.getString(any(), any()) } answers {
+            "kept at " + secondArg<Array<Any>>().single()
+        }
+
+        val outcome = runCatching { saveKeepingIn { error("no storage") } }
+
+        val kept = (outcome.exceptionOrNull() as OriginalKeptException).backup
+        assertEquals("%PDF-1.4 what was there", kept.readText())
+        assertEquals("kept at ${kept.path}", outcome.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `a destination that refuses wt is still written to`() {
+        destination(target)
+        every { context.contentResolver.openOutputStream(uri, "wt") } throws
+            IllegalArgumentException("Unsupported mode")
+
+        save(source)
+
+        assertEquals("%PDF-1.4 the new contents", target.readText())
+    }
+
     @Test
     fun `no working files are left behind`() {
         destination(target)

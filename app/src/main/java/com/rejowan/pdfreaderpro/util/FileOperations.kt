@@ -318,6 +318,15 @@ object FileOperations {
         MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf("application/pdf"), null)
     }
 
+    /** "name (original).pdf" in [folder], or the next number that is not taken. */
+    internal fun freeOriginalName(folder: File?, name: String): File =
+        generateSequence(1) { it + 1 }
+            .map { number ->
+                val suffix = if (number == 1) "original" else "original $number"
+                File(folder, "$name ($suffix).pdf")
+            }
+            .first { !it.exists() }
+
     /**
      * Copies [from] over [target], putting the original back if the copy fails. If that
      * fails as well, [OriginalKeptException] says where the only good copy now is.
@@ -330,12 +339,7 @@ object FileOperations {
         }
     ) {
         // Never over a copy an earlier failure left: the file beside it may be damaged.
-        val backup = generateSequence(1) { it + 1 }
-            .map { number ->
-                val suffix = if (number == 1) "original" else "original $number"
-                File(target.parentFile, "${target.nameWithoutExtension} ($suffix).pdf")
-            }
-            .first { !it.exists() }
+        val backup = freeOriginalName(target.parentFile, target.nameWithoutExtension)
         try {
             copy(target, backup)
         } catch (e: Exception) {
