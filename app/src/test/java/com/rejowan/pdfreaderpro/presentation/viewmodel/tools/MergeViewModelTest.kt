@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.viewmodel.tools
 
+import org.junit.rules.Timeout
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -40,6 +41,10 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MergeViewModelTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private val testDispatcher = StandardTestDispatcher()
 
@@ -831,6 +836,21 @@ class MergeViewModelTest {
         addPicked(vm, pickedDocument("first.pdf"), pickedDocument("second.pdf"))
 
         assertEquals(listOf("first.pdf", "second.pdf"), vm.state.value.selectedFiles.map { it.name })
+    }
+
+    @Test
+    fun `two picked documents with the same name are both kept, each with its own contents`() = runTest {
+        val vm = createViewModel()
+
+        addPicked(vm, pickedDocument("scan.pdf", "%PDF-1.4 one"), pickedDocument("scan.pdf", "%PDF-1.4 two"))
+
+        val files = vm.state.value.selectedFiles
+        assertEquals(listOf("scan.pdf", "scan.pdf"), files.map { it.name })
+        assertEquals(2, files.map { it.path }.toSet().size)
+        assertEquals(
+            listOf("%PDF-1.4 one", "%PDF-1.4 two"),
+            files.map { java.io.File(it.path).readText() }
+        )
     }
 
     @Test

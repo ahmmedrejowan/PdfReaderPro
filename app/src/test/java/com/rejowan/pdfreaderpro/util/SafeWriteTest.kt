@@ -1,0 +1,106 @@
+package com.rejowan.pdfreaderpro.util
+
+import org.junit.rules.Timeout
+import android.content.Context
+import android.net.Uri
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FilterOutputStream
+import java.io.IOException
+import java.io.OutputStream
+
+class SafeWriteTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val context = mockk<Context>(relaxed = true)
+    private val uri = mockk<Uri>()
+    private lateinit var source: File
+    private lateinit var target: File
+
+    /** How many of the next writes to the destination break off part way. */
+    private var failingWrites = 0
+
+    @Before
+    fun setup() {
+        source = folder.newFile("source.pdf").apply { writeText("%PDF-1.4 the new contents") }
+        target = folder.newFile("target.pdf").apply { writeText("%PDF-1.4 what was there") }
+        every { context.cacheDir } returns folder.newFolder("cache")
+    }
+
+    private fun destination(file: File) {
+        every { context.contentResolver.openInputStream(uri) } answers {
+            ByteArrayInputStream(file.readBytes())
+        }
+        every { context.contentResolver.openOutputStream(uri) } answers { open(file) }
+        every { context.contentResolver.openOutputStream(uri, any()) } answers { open(file) }
+    }
+
+    private fun open(file: File): OutputStream {
+        val stream = file.outputStream()
+        if (failingWrites == 0) return stream
+        failingWrites--
+        return object : FilterOutputStream(stream) {
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                out.write(b, off, len / 2)
+                throw IOException("no room")
+            }
+        }
+    }
+
+    private fun save(from: File) = SafeWrite.toUri(context, uri) { out ->
+        from.inputStream().use { it.copyTo(out) }
+    }
+
+    @Test
+    fun `a document saved onto its own file keeps its contents`() {
+        destination(source)
+
+        save(source)
+
+        assertEquals("%PDF-1.4 the new contents", source.readText())
+    }
+
+    @Test
+    fun `a different file is replaced`() {
+        destination(target)
+
+        save(source)
+
+        assertEquals("%PDF-1.4 the new contents", target.readText())
+    }
+
+    @Test
+    fun `a write that breaks off part way leaves the destination as it was`() {
+        destination(target)
+        failingWrites = 1
+
+        val outcome = runCatching { save(source) }
+
+        assertTrue(outcome.isFailure)
+        assertEquals("%PDF-1.4 what was there", target.readText())
+        assertEquals("%PDF-1.4 the new contents", source.readText())
+    }
+
+    @Test
+    fun `no working files are left behind`() {
+        destination(target)
+
+        save(source)
+
+        assertEquals(emptyList<String>(), context.cacheDir.list()!!.toList())
+    }
+}

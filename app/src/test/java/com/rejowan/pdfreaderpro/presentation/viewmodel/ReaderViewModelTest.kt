@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.viewmodel
 
+import org.junit.rules.Timeout
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -54,12 +55,17 @@ import com.rejowan.pdfreaderpro.presentation.components.pdf.PdfEditor
 import com.rejowan.pdfreaderpro.presentation.components.pdf.PdfListener
 import com.rejowan.pdfreaderpro.presentation.components.pdf.PdfViewer
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.TestScope
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private val testDispatcher = StandardTestDispatcher()
 
@@ -102,6 +108,8 @@ class ReaderViewModelTest {
         // into its own cache, and a relaxed mock's empty path matches everything.
         every { applicationContext.cacheDir } returns folder.newFolder("app-cache")
         every { applicationContext.codeCacheDir } returns folder.newFolder("app-code-cache")
+        // A relaxed stream never reaches its end, so there is nothing to read by default.
+        every { applicationContext.contentResolver.openInputStream(any()) } returns null
 
         // Mock Uri.fromFile static method
         mockkStatic(Uri::class)
@@ -1539,6 +1547,110 @@ class ReaderViewModelTest {
     }
     // endregion
 
+    @Test
+    fun `a viewer whose renderer dies is replaced by an error that can be retried`() = runTest {
+        every { applicationContext.getString(any()) } returns "The viewer stopped"
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+
+        listener.onRenderProcessGone(null)
+        advanceUntilIdle()
+
+        assertEquals("The viewer stopped", vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+    }
+
+    // region Changes made in the viewer
+    private fun TestScope.placeOne(vm: ReaderViewModel): PdfListener {
+        val listener = attachViewer(vm)
+        vm.onSignatureCaptured(signatureBitmap(), remember = false)
+        waitFor("placement") { placementsAskedFor > 0 }
+        viewerReports(placedJson())
+        coEvery { signatureDao.insert(any()) } returns 9L
+        listener.onSignaturePlaced(true)
+        advanceUntilIdle()
+        coVerify { signatureDao.insert(any()) }
+        return listener
+    }
+
+    @Test
+    fun `a signature moved or resized in the viewer is saved where it now is`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+        val saved = slot<SignatureEntity>()
+        coEvery { signatureDao.update(capture(saved)) } returns Unit
+
+        listener.onSignaturesChanged(placedJson(rect = "[1.0,2.0,3.0,4.0]"))
+        advanceUntilIdle()
+
+        assertEquals(9L, saved.captured.id)
+        assertEquals(
+            listOf(1f, 2f, 3f, 4f),
+            with(saved.captured) { listOf(rectLeft, rectBottom, rectRight, rectTop) }
+        )
+    }
+
+    @Test
+    fun `a signature deleted in the viewer does not come back`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+
+        listener.onSignaturesChanged("[]")
+        advanceUntilIdle()
+
+        coVerify { signatureDao.deleteById(9L) }
+    }
+
+    @Test
+    fun `a report that cannot be read removes nothing`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+
+        listener.onSignaturesChanged("not json")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { signatureDao.deleteById(any()) }
+    }
+
+    @Test
+    fun `a stored signature is replayed onto its own page`() = runTest {
+        val image = folder.newFile("sig.png").apply { writeText("png") }
+        coEvery { signatureDao.get(testPdfPath) } returns
+            listOf(storedSignature(id = 7L, page = 4, imagePath = image.absolutePath))
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+
+        listener.onPageLoadSuccess(10)
+        waitFor("replay") { placementsAskedFor > 0 }
+
+        verifyOrder {
+            viewer.goToPage(5)
+            editor.placeSignatureImage(any(), any())
+        }
+    }
+
+    @Test
+    fun `replaying signatures leaves the reader on the page it was opening`() = runTest {
+        val image = folder.newFile("sig.png").apply { writeText("png") }
+        coEvery { signatureDao.get(testPdfPath) } returns
+            listOf(storedSignature(id = 7L, page = 4, imagePath = image.absolutePath))
+        coEvery { recentRepository.getLastPage(testPdfPath) } returns 2
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+        viewerReports(placedJson(page = 4))
+
+        listener.onPageLoadSuccess(10)
+        waitFor("replay") { placementsAskedFor > 0 }
+        listener.onSignaturePlaced(true)
+        advanceUntilIdle()
+
+        verifyOrder {
+            viewer.goToPage(5)
+            viewer.goToPage(3)
+        }
+    }
+    // endregion
+
     // region Listing and removing
     @Test
     fun `opening the sheet lists what is placed in this document`() = runTest {
@@ -2061,7 +2173,7 @@ class ReaderViewModelTest {
         val source = folder.newFile("original.pdf").apply { writeText("%PDF-1.4 the contents") }
         val destination = folder.newFile("copy.pdf")
         every {
-            applicationContext.contentResolver.openOutputStream(any())
+            applicationContext.contentResolver.openOutputStream(any(), any())
         } returns destination.outputStream()
         val vm = readerFor(source)
         advanceUntilIdle()
@@ -2073,9 +2185,31 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `saving onto the document's own file leaves it intact`() = runTest {
+        val source = folder.newFile("original.pdf").apply { writeText("%PDF-1.4 the contents") }
+        // The picker opens its stream, emptying the file, when it is asked for one.
+        every { applicationContext.contentResolver.openOutputStream(any(), any()) } answers {
+            source.outputStream()
+        }
+        every { applicationContext.contentResolver.openOutputStream(any(), any()) } answers {
+            source.outputStream()
+        }
+        every { applicationContext.contentResolver.openInputStream(any()) } answers {
+            source.inputStream()
+        }
+        val vm = readerFor(source)
+        advanceUntilIdle()
+
+        vm.saveToUri(mockUri)
+        advanceUntilIdle()
+
+        assertEquals("%PDF-1.4 the contents", source.readText())
+    }
+
+    @Test
     fun `a copy that cannot be written is reported`() = runTest {
         every {
-            applicationContext.contentResolver.openOutputStream(any())
+            applicationContext.contentResolver.openOutputStream(any(), any())
         } throws java.io.IOException("no room")
         val vm = createViewModel()
         advanceUntilIdle()
@@ -2200,7 +2334,7 @@ class ReaderViewModelTest {
     fun `the signed document is written to where the user chose`() = runTest {
         val destination = folder.newFile("signed.pdf")
         every {
-            applicationContext.contentResolver.openOutputStream(any())
+            applicationContext.contentResolver.openOutputStream(any(), any())
         } returns destination.outputStream()
         val vm = createViewModel()
         val listener = attachViewer(vm)
@@ -2217,7 +2351,7 @@ class ReaderViewModelTest {
 
     @Test
     fun `a signed copy that cannot be written is reported`() = runTest {
-        every { applicationContext.contentResolver.openOutputStream(any()) } returns null
+        every { applicationContext.contentResolver.openOutputStream(any(), any()) } returns null
         val vm = createViewModel()
         val listener = attachViewer(vm)
         vm.requestSignedCopy(mockUri)
@@ -2308,12 +2442,12 @@ class ReaderViewModelTest {
         vm.bakeHighlightsToUri(mockUri)
         advanceUntilIdle()
 
-        verify(exactly = 0) { applicationContext.contentResolver.openOutputStream(any()) }
+        verify(exactly = 0) { applicationContext.contentResolver.openOutputStream(any(), any()) }
     }
 
     @Test
     fun `baking a copy that cannot be written is reported`() = runTest {
-        every { applicationContext.contentResolver.openOutputStream(any()) } returns null
+        every { applicationContext.contentResolver.openOutputStream(any(), any()) } returns null
         withHighlights(highlightEntity(1, 0))
         val vm = createViewModel()
         advanceUntilIdle()
@@ -2346,7 +2480,7 @@ class ReaderViewModelTest {
         val destination = folder.newFile("decrypted.pdf")
         every { applicationContext.cacheDir } returns folder.newFolder("cache")
         every {
-            applicationContext.contentResolver.openOutputStream(any())
+            applicationContext.contentResolver.openOutputStream(any(), any())
         } returns destination.outputStream()
         coEvery { pdfToolsRepository.unlockPdf(any(), any(), any(), any()) } answers {
             File(secondArg<String>()).writeText("%PDF-1.4 no longer locked")

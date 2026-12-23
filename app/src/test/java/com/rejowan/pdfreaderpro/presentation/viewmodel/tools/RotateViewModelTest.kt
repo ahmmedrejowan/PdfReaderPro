@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.viewmodel.tools
 
+import org.junit.rules.Timeout
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -40,6 +41,10 @@ import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RotateViewModelTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private val testDispatcher = StandardTestDispatcher()
 
@@ -757,6 +762,8 @@ class RotateViewModelTest {
     fun `overwriting writes through a temporary file, then replaces the original`() = runTest {
         val vm = loadDocument(createViewModel())
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val sourcePath = vm.state.value.sourceFile!!.path
         val target = slot<String>()
         coEvery {
@@ -773,6 +780,26 @@ class RotateViewModelTest {
         assertFalse(File(target.captured).exists())
         assertEquals("rotated bytes", File(sourcePath).readText())
         assertEquals(sourcePath, vm.state.value.result!!.outputPath)
+    }
+
+    @Test
+    fun `a document that was only copied in is saved as a new file, not overwritten`() = runTest {
+        val vm = loadDocument(createViewModel())
+        vm.setOverwriteOriginal(true)
+        val copyPath = vm.state.value.sourceFile!!.path
+        val before = File(copyPath).readText()
+        coEvery {
+            pdfToolsRepository.rotatePages(any(), any(), any(), any(), any())
+        } answers {
+            File(secondArg<String>()).writeText("rotated bytes")
+            Result.success(Unit)
+        }
+
+        vm.rotate()
+        awaitFinished { vm.state.value.isProcessing }
+
+        assertNotEquals(copyPath, vm.state.value.result!!.outputPath)
+        assertEquals(before, File(copyPath).readText())
     }
 
     @Test
@@ -814,6 +841,8 @@ class RotateViewModelTest {
     fun `a failed overwrite leaves no temporary file behind`() = runTest {
         val vm = loadDocument(createViewModel())
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val target = slot<String>()
         coEvery {
             pdfToolsRepository.rotatePages(any(), capture(target), any(), any(), any())
@@ -876,5 +905,15 @@ class RotateViewModelTest {
             Thread.sleep(10)
         }
         throw AssertionError("still working after 5 seconds")
+    }
+
+    @Test
+    fun `a page selection reaches the end of a long document`() = runTest {
+        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(200)
+        val vm = loadDocument(createViewModel())
+
+        vm.applyQuickSelection(QuickSelection.ODD)
+
+        assertEquals((1..199 step 2).toList(), selected(vm))
     }
 }

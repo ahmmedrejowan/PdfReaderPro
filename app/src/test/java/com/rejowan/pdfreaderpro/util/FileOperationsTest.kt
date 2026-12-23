@@ -1,5 +1,7 @@
 package com.rejowan.pdfreaderpro.util
 
+import org.junit.rules.Timeout
+import org.junit.Rule
 import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
@@ -19,6 +21,10 @@ import java.io.ByteArrayInputStream
 import java.io.File
 
 class FileOperationsTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
