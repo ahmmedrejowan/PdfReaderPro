@@ -20,56 +20,75 @@ object FileOperations {
     private const val MAX_CACHE_AGE_MS = 14 * 24 * 60 * 60 * 1000L // 14 days
 
     /**
-     * Copies a content URI to the app's cache directory.
-     * Uses MD5 verification to avoid duplicating identical files.
-     * Returns the local file path, or null if copy failed.
+     * Copies a content URI to the app's cache directory and returns the path of the copy, or null.
+     *
+     * The copy is named after its contents, never after what the sender calls it; that name is
+     * only kept for display, see [displayName].
      */
     fun copyContentUriToCache(context: Context, uri: Uri): String? {
         return try {
-            val fileName = getFileNameFromUri(context, uri) ?: "shared_${System.currentTimeMillis()}.pdf"
             val cacheDir = File(context.cacheDir, SHARED_PDF_CACHE_DIR).apply { mkdirs() }
-            val destFile = File(cacheDir, fileName)
-            val tempFile = File(cacheDir, "temp_${System.currentTimeMillis()}.pdf")
+            val tempFile = File.createTempFile("incoming_", ".tmp", cacheDir)
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                } ?: return null
 
-            // Copy to temp file first
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    input.copyTo(output)
+                val hash = contentHash(tempFile)
+                // A copy made before, including under an earlier version's naming, is used
+                // again: highlights and bookmarks are stored against its path.
+                val existing = cacheDir.listFiles()?.firstOrNull {
+                    it.isFile && it.extension.equals("pdf", ignoreCase = true) &&
+                        it.length() == tempFile.length() && contentHash(it) == hash
                 }
-            } ?: return null
+                val destFile = existing ?: File(cacheDir, "$hash.pdf")
+                require(destFile.canonicalFile.parentFile == cacheDir.canonicalFile)
 
-            val newFileMd5 = calculateMd5(tempFile)
-
-            // Check if existing file with same name has same MD5
-            if (destFile.exists()) {
-                val existingMd5 = calculateMd5(destFile)
-                if (existingMd5 == newFileMd5) {
-                    // Same file, reuse existing
-                    tempFile.delete()
-                    Timber.d("Reusing existing cached file (MD5 match): ${destFile.absolutePath}")
-                    return destFile.absolutePath
+                if (existing == null) {
+                    if (!tempFile.renameTo(destFile)) tempFile.copyTo(destFile)
+                    nameFile(destFile).writeText(cleanName(getFileNameFromUri(context, uri)))
                 }
-            }
-
-            // Different file or doesn't exist - overwrite
-            // Not every filesystem lets a rename replace an existing file.
-            if (!tempFile.renameTo(destFile)) {
-                tempFile.copyTo(destFile, overwrite = true)
+                destFile.setLastModified(System.currentTimeMillis())
+                destFile.absolutePath
+            } finally {
                 tempFile.delete()
             }
-            Timber.d("Cached new file: ${destFile.absolutePath}")
-            destFile.absolutePath
         } catch (e: Exception) {
             Timber.e(e, "Error copying content URI to cache")
             null
         }
     }
 
+    private const val MAX_NAME_LENGTH = 200
+
+    private fun nameFile(copy: File) = File(copy.parentFile, "${copy.name}.name")
+
+    /** The name to show for a document: the sender's name for an imported copy. */
+    fun displayName(path: String): String {
+        val file = File(path)
+        val saved = nameFile(file)
+        return if (saved.isFile) saved.readText() else file.name
+    }
+
+    /** Reduces a name supplied by another app or a document to a plain file name. */
+    internal fun cleanName(name: String?): String {
+        val plain = name.orEmpty()
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .filterNot { it.isISOControl() }
+            .trim()
+        if (plain.isEmpty() || plain.all { it == '.' }) return "document.pdf"
+        if (plain.length <= MAX_NAME_LENGTH) return plain
+        val extension = plain.substringAfterLast('.', "").take(10)
+        val suffix = if (extension.isEmpty()) "" else ".$extension"
+        return plain.take(MAX_NAME_LENGTH - suffix.length) + suffix
+    }
+
     /**
-     * Calculates MD5 hash of a file.
+     * Calculates the SHA-256 hash of a file.
      */
-    private fun calculateMd5(file: File): String {
-        val md = MessageDigest.getInstance("MD5")
+    private fun contentHash(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { fis ->
             val buffer = ByteArray(8192)
             var bytesRead: Int
@@ -112,9 +131,10 @@ object FileOperations {
             if (!cacheDir.exists()) return
 
             val cutoffTime = System.currentTimeMillis() - MAX_CACHE_AGE_MS
-            cacheDir.listFiles()?.forEach { file ->
+            cacheDir.listFiles()?.filterNot { it.name.endsWith(".name") }?.forEach { file ->
                 if (file.lastModified() < cutoffTime) {
                     file.delete()
+                    nameFile(file).delete()
                     Timber.d("Deleted old cached PDF: ${file.name}")
                 }
             }
@@ -153,6 +173,12 @@ object FileOperations {
      * rather than duplicated into the cache. Returns null for providers that only
      * offer a stream, which is when a copy is genuinely required.
      */
+    /** A provider must not be able to point the app at its own private files. */
+    private fun isOwnData(context: Context, file: File): Boolean {
+        val data = context.applicationInfo?.dataDir ?: return false
+        return file.canonicalPath.startsWith(File(data).canonicalPath + File.separator)
+    }
+
     private fun realFilePathFor(context: Context, uri: Uri): String? {
         return try {
             context.contentResolver.query(
@@ -165,7 +191,7 @@ object FileOperations {
                 if (index < 0) return null
                 val path = cursor.getString(index)
                 if (path.isNullOrBlank()) return null
-                File(path).takeIf { it.isFile && it.canRead() }?.absolutePath
+                File(path).takeIf { it.isFile && it.canRead() && !isOwnData(context, it) }?.absolutePath
             }
         } catch (e: Exception) {
             // Providers are free to reject this column; falling back to a copy is

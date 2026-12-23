@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.viewmodel.tools
 
+import org.junit.rules.Timeout
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -39,6 +40,10 @@ import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReorderViewModelTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private val testDispatcher = StandardTestDispatcher()
 

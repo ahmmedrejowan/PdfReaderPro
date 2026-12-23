@@ -239,7 +239,7 @@ private fun PdfInfoContent(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = info.title ?: File(info.path).nameWithoutExtension,
+                    text = info.title ?: com.rejowan.pdfreaderpro.util.FileOperations.displayName(info.path).substringBeforeLast('.'),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.SemiBold
                     ),

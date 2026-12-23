@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.viewmodel
 
+import org.junit.rules.Timeout
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -60,6 +61,10 @@ import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private val testDispatcher = StandardTestDispatcher()
 

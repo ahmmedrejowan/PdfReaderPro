@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.merge
 
+import com.rejowan.pdfreaderpro.util.FileOperations
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -431,7 +432,7 @@ class MergeViewModel(
         return try {
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
             val fileName = getFileNameFromUri(uri) ?: "temp_${System.currentTimeMillis()}.pdf"
-            val cacheFile = File(context.cacheDir, "merge_temp/$fileName")
+            val cacheFile = File(context.cacheDir, "merge_temp/${FileOperations.cleanName(fileName)}")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->

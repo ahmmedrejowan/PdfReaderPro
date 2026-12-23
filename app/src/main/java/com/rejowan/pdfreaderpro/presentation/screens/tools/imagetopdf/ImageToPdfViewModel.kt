@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.imagetopdf
 
+import com.rejowan.pdfreaderpro.util.FileOperations
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -234,7 +235,7 @@ class ImageToPdfViewModel(
 
             val inputStream = context.contentResolver.openInputStream(uri) ?: return@withContext null
             val fileName = getFileNameFromUri(uri) ?: "image_${System.currentTimeMillis()}.jpg"
-            val cacheFile = File(context.cacheDir, "imagetopdf_temp/$fileName")
+            val cacheFile = File(context.cacheDir, "imagetopdf_temp/${FileOperations.cleanName(fileName)}")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->

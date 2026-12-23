@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.split
 
+import com.rejowan.pdfreaderpro.util.FileOperations
 import android.app.Application
 import android.net.Uri
 import android.os.Environment
@@ -427,7 +428,7 @@ class SplitViewModel(
 
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
             val fileName = getFileNameFromUri(uri) ?: "temp_${System.currentTimeMillis()}.pdf"
-            val cacheFile = File(context.cacheDir, "split_temp/$fileName")
+            val cacheFile = File(context.cacheDir, "split_temp/${FileOperations.cleanName(fileName)}")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->
