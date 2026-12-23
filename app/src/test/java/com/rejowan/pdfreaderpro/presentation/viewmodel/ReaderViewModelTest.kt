@@ -2073,6 +2073,28 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `saving onto the document's own file leaves it intact`() = runTest {
+        val source = folder.newFile("original.pdf").apply { writeText("%PDF-1.4 the contents") }
+        // The picker opens its stream, emptying the file, when it is asked for one.
+        every { applicationContext.contentResolver.openOutputStream(any()) } answers {
+            source.outputStream()
+        }
+        every { applicationContext.contentResolver.openOutputStream(any(), any()) } answers {
+            source.outputStream()
+        }
+        every { applicationContext.contentResolver.openInputStream(any()) } answers {
+            source.inputStream()
+        }
+        val vm = readerFor(source)
+        advanceUntilIdle()
+
+        vm.saveToUri(mockUri)
+        advanceUntilIdle()
+
+        assertEquals("%PDF-1.4 the contents", source.readText())
+    }
+
+    @Test
     fun `a copy that cannot be written is reported`() = runTest {
         every {
             applicationContext.contentResolver.openOutputStream(any())

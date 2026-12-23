@@ -877,4 +877,14 @@ class RotateViewModelTest {
         }
         throw AssertionError("still working after 5 seconds")
     }
+
+    @Test
+    fun `a page selection reaches the end of a long document`() = runTest {
+        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(200)
+        val vm = loadDocument(createViewModel())
+
+        vm.applyQuickSelection(QuickSelection.ODD)
+
+        assertEquals((1..199 step 2).toList(), selected(vm))
+    }
 }

@@ -790,4 +790,14 @@ class RemovePagesViewModelTest {
         }
         throw AssertionError("still working after 5 seconds")
     }
+
+    @Test
+    fun `every page of a long document can be picked`() = runTest {
+        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(150)
+        val vm = createViewModel()
+        vm.setSourceFile(mockk(relaxed = true))
+        awaitFinished { vm.state.value.sourceFile?.pages.isNullOrEmpty() }
+
+        assertEquals(150, vm.state.value.sourceFile!!.pages.size)
+    }
 }

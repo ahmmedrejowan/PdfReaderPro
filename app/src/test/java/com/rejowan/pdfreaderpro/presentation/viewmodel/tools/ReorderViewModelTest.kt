@@ -404,12 +404,42 @@ class ReorderViewModelTest {
     }
 
     @Test
-    fun `only the first hundred pages are listed`() = runTest {
-        // The renderer loop is capped, and a huge document must not be a hang.
-        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(500)
+    fun `every page of a long document is listed and written`() = runTest {
+        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(150)
         val vm = loadDocument(createViewModel())
+        vm.movePage(0, 1)
+        val newOrder = slot<List<Int>>()
+        coEvery {
+            pdfToolsRepository.reorderPages(any(), any(), capture(newOrder), any())
+        } returns Result.success(Unit)
 
-        assertEquals(100, vm.state.value.pages.size)
+        vm.reorder()
+        advanceUntilIdle()
+
+        assertEquals(150, vm.state.value.pages.size)
+        assertEquals((1..150).toSet(), newOrder.captured.toSet())
+    }
+
+    @Test
+    fun `an original is not replaced by a copy with pages missing`() = runTest {
+        val vm = loadDocument(createViewModel())
+        vm.movePage(0, 1)
+        vm.setOverwriteOriginal(true)
+        val source = File(vm.state.value.sourceFile!!.path)
+        val before = source.readText()
+        coEvery { pdfToolsRepository.getPageCount(match { "reorder_temp" in it }) } returns
+            Result.success(9)
+        coEvery { pdfToolsRepository.reorderPages(any(), any(), any(), any()) } answers {
+            File(secondArg<String>()).writeText("nine pages")
+            Result.success(Unit)
+        }
+
+        vm.reorder()
+        awaitFinished { vm.state.value.isProcessing }
+
+        assertEquals(before, source.readText())
+        assertNull(vm.state.value.result)
+        assertNotNull(vm.state.value.error)
     }
     // endregion
 

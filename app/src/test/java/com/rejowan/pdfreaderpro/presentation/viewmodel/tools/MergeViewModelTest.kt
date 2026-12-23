@@ -834,6 +834,21 @@ class MergeViewModelTest {
     }
 
     @Test
+    fun `two picked documents with the same name are both kept, each with its own contents`() = runTest {
+        val vm = createViewModel()
+
+        addPicked(vm, pickedDocument("scan.pdf", "%PDF-1.4 one"), pickedDocument("scan.pdf", "%PDF-1.4 two"))
+
+        val files = vm.state.value.selectedFiles
+        assertEquals(listOf("scan.pdf", "scan.pdf"), files.map { it.name })
+        assertEquals(2, files.map { it.path }.toSet().size)
+        assertEquals(
+            listOf("%PDF-1.4 one", "%PDF-1.4 two"),
+            files.map { java.io.File(it.path).readText() }
+        )
+    }
+
+    @Test
     fun `a password protected document is named in the message and not added`() = runTest {
         stubString(R.string.error_skipped_password_protected, "Skipped password-protected: %1\$s")
         coEvery { pdfToolsRepository.isPasswordProtected(any()) } returns Result.success(true)
