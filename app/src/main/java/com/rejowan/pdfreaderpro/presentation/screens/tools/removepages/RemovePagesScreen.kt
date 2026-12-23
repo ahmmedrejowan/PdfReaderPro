@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.removepages
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
 import android.content.Intent
@@ -282,6 +283,7 @@ fun RemovePagesScreen(
                             outputFileName = state.outputFileName,
                             onFileNameChange = { viewModel.setOutputFileName(it) },
                             overwriteOriginal = state.overwriteOriginal,
+                            canOverwrite = !LocalContext.current.isAppCopy(state.sourceFile?.path),
                             onOverwriteChange = { viewModel.setOverwriteOriginal(it) },
                             isProcessing = state.isProcessing,
                             progress = state.progress,
@@ -818,6 +820,7 @@ private fun RemoveBottomSection(
     outputFileName: String,
     onFileNameChange: (String) -> Unit,
     overwriteOriginal: Boolean,
+    canOverwrite: Boolean,
     onOverwriteChange: (Boolean) -> Unit,
     isProcessing: Boolean,
     progress: Float,
@@ -905,25 +908,27 @@ private fun RemoveBottomSection(
             }
         }
 
-        // Overwrite original checkbox
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(value = overwriteOriginal, role = Role.Checkbox, onValueChange = onOverwriteChange)
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = overwriteOriginal,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(checkedColor = AccentBlue)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.overwrite_original_file), style = MaterialTheme.typography.bodyMedium)
+        if (canOverwrite) {
+            // Overwrite original checkbox
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = overwriteOriginal, role = Role.Checkbox, onValueChange = onOverwriteChange)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = overwriteOriginal,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(checkedColor = AccentBlue)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.overwrite_original_file), style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
         // Output filename
-        AnimatedVisibility(visible = !overwriteOriginal) {
+        AnimatedVisibility(visible = !(overwriteOriginal && canOverwrite)) {
             Column {
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(

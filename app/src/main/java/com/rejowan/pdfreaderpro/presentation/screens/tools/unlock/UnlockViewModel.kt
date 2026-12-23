@@ -1,12 +1,14 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.unlock
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.net.Uri
 import android.os.Environment
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rejowan.pdfreaderpro.domain.repository.PdfToolsRepository
-import com.rejowan.pdfreaderpro.util.FileOperations
+import com.rejowan.pdfreaderpro.util.replaceFailureMessage
+import com.rejowan.pdfreaderpro.util.replaceOriginal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -133,7 +135,7 @@ class UnlockViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/unlock_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {
@@ -163,10 +165,10 @@ class UnlockViewModel(
                 onSuccess = {
                     if (tempPath != null) {
                         try {
-                            FileOperations.replaceFile(context, File(tempPath), File(outputPath))
+                            pdfToolsRepository.replaceOriginal(context, File(tempPath), File(outputPath), pdfToolsRepository.getPageCount(sourceFile.path, currentState.password).getOrDefault(0))
                         } catch (e: Exception) {
                             Timber.e(e, "Failed to replace original file")
-                            _state.update { it.copy(isProcessing = false, error = context.getString(R.string.error_failed_replace_original)) }
+                            _state.update { it.copy(isProcessing = false, error = context.replaceFailureMessage(e)) }
                             return@launch
                         }
                     }

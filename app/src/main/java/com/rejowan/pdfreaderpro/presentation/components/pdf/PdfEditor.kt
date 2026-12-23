@@ -120,6 +120,14 @@ class PdfEditor internal constructor(private val pdfViewer: PdfViewer) {
         }
     }
 
+    /** Sets a placed signature's size, in PDF units. */
+    fun resizeSignatureTo(key: String, width: Float, height: Float) {
+        pdfViewer.checkViewer()
+        pdfViewer.webView.evaluateJavascript(
+            "resizeSignatureTo(${key.toJsString()}, $width, $height);", null
+        )
+    }
+
     /**
      * Puts a placed signature's top left corner on a point in PDF user space.
      *

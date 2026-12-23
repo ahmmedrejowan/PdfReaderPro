@@ -155,7 +155,7 @@ interface PdfToolsRepository {
     /**
      * Get the number of pages in a PDF.
      */
-    suspend fun getPageCount(inputPath: String): Result<Int>
+    suspend fun getPageCount(inputPath: String, password: String? = null): Result<Int>
 
     /**
      * Analyze PDF to estimate compression potential.

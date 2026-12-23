@@ -170,6 +170,11 @@ internal class WebInterface(private val pdfViewer: PdfViewer) {
     }
 
     @JavascriptInterface
+    fun onSignaturesChanged(json: String) = post {
+        pdfViewer.listeners.forEach { it.onSignaturesChanged(json) }
+    }
+
+    @JavascriptInterface
     fun onSignaturePlaced(success: Boolean) = post {
         pdfViewer.listeners.forEach { it.onSignaturePlaced(success) }
     }

@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.viewmodel.tools
 
+import org.junit.rules.Timeout
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -37,6 +38,10 @@ import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemovePagesViewModelTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private val testDispatcher = StandardTestDispatcher()
 
@@ -705,8 +710,14 @@ class RemovePagesViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.selectFirstN(2)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val sourcePath = vm.state.value.sourceFile!!.path
         val target = slot<String>()
+        // The new file, any path but the source: ten pages less the two selected.
+        coEvery {
+            pdfToolsRepository.getPageCount(match { it != sourcePath }, any())
+        } returns Result.success(8)
         coEvery {
             pdfToolsRepository.removePages(any(), capture(target), any(), any())
         } answers {
@@ -721,6 +732,35 @@ class RemovePagesViewModelTest {
         assertFalse(File(target.captured).exists())
         assertEquals("trimmed bytes", File(sourcePath).readText())
         assertEquals(sourcePath, vm.state.value.result!!.outputPath)
+    }
+
+    @Test
+    fun `an original is not replaced by a file with the wrong number of pages`() = runTest {
+        val vm = loadDocument(createViewModel())
+        vm.selectFirstN(2)
+        vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
+        val sourcePath = vm.state.value.sourceFile!!.path
+        val before = File(sourcePath).readText()
+        val target = slot<String>()
+        coEvery {
+            pdfToolsRepository.getPageCount(match { it != sourcePath }, any())
+        } returns Result.success(3)
+        coEvery {
+            pdfToolsRepository.removePages(any(), capture(target), any(), any())
+        } answers {
+            File(target.captured).writeText("short of pages")
+            Result.success(Unit)
+        }
+
+        vm.removePages()
+        awaitFinished { vm.state.value.isProcessing }
+
+        assertEquals(before, File(sourcePath).readText())
+        assertFalse(File(target.captured).exists())
+        assertNotNull(vm.state.value.error)
+        coVerify { pdfToolsRepository.getPageCount(match { it != sourcePath }, any()) }
     }
 
     @Test
@@ -765,6 +805,8 @@ class RemovePagesViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.selectFirstN(2)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val target = slot<String>()
         coEvery {
             pdfToolsRepository.removePages(any(), capture(target), any(), any())
@@ -789,5 +831,15 @@ class RemovePagesViewModelTest {
             Thread.sleep(10)
         }
         throw AssertionError("still working after 5 seconds")
+    }
+
+    @Test
+    fun `every page of a long document can be picked`() = runTest {
+        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(150)
+        val vm = createViewModel()
+        vm.setSourceFile(mockk(relaxed = true))
+        awaitFinished { vm.state.value.sourceFile?.pages.isNullOrEmpty() }
+
+        assertEquals(150, vm.state.value.sourceFile!!.pages.size)
     }
 }
