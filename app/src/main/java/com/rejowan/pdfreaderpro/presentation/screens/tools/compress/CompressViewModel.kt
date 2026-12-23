@@ -327,7 +327,7 @@ class CompressViewModel(
 
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
             val fileName = getFileNameFromUri(uri) ?: "temp_${System.currentTimeMillis()}.pdf"
-            val cacheFile = File(context.cacheDir, "compress_temp/$fileName")
+            val cacheFile = File(context.cacheDir, "compress_temp/${FileOperations.cleanName(fileName)}")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->

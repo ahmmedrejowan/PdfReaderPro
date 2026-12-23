@@ -415,7 +415,7 @@ class RemovePagesViewModel(
 
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
             val fileName = getFileNameFromUri(uri) ?: "temp_${System.currentTimeMillis()}.pdf"
-            val cacheFile = File(context.cacheDir, "removepages_temp/$fileName")
+            val cacheFile = File(context.cacheDir, "removepages_temp/${FileOperations.cleanName(fileName)}")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->

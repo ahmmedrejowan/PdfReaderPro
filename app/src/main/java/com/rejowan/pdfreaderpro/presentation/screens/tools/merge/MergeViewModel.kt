@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.merge
 
+import com.rejowan.pdfreaderpro.util.FileOperations
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -435,7 +436,7 @@ class MergeViewModel(
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
             val fileName = getFileNameFromUri(uri) ?: "temp_${System.currentTimeMillis()}.pdf"
             // A folder of its own, so two documents with the same name do not share a copy.
-            val cacheFile = File(context.cacheDir, "merge_temp/${UUID.randomUUID()}/$fileName")
+            val cacheFile = File(context.cacheDir, "merge_temp/${UUID.randomUUID()}/${FileOperations.cleanName(fileName)}")
             cacheFile.parentFile?.mkdirs()
 
             cacheFile.outputStream().use { output ->

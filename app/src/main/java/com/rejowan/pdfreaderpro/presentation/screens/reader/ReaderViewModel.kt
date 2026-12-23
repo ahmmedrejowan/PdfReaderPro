@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.reader
 
+import com.rejowan.pdfreaderpro.util.FileOperations
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -137,7 +138,7 @@ class ReaderViewModel(
     init {
         // Set document title from file name
         val file = File(pdfPath)
-        _state.update { it.copy(documentTitle = file.nameWithoutExtension) }
+        _state.update { it.copy(documentTitle = FileOperations.displayName(file.path).substringBeforeLast('.')) }
 
         // Load last read page from recent history
         viewModelScope.launch {
@@ -1598,7 +1599,7 @@ class ReaderViewModel(
             try {
                 val sourceFile = File(pdfPath)
                 val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val destFile = File(downloadsDir, sourceFile.name)
+                val destFile = File(downloadsDir, FileOperations.displayName(sourceFile.path))
 
                 // If file already exists, add number suffix
                 var finalFile = destFile
@@ -1640,7 +1641,7 @@ class ReaderViewModel(
     private suspend fun saveAttachmentFile(fileBytes: ByteArray, fileName: String?) {
         try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val finalFileName = fileName ?: "attachment_${System.currentTimeMillis()}"
+            val finalFileName = fileName?.let(FileOperations::cleanName) ?: "attachment_${System.currentTimeMillis()}"
             val file = File(downloadsDir, finalFileName)
 
             file.writeBytes(fileBytes)
@@ -1656,7 +1657,7 @@ class ReaderViewModel(
             val cacheDir = File(applicationContext.cacheDir, "attachments")
             if (!cacheDir.exists()) cacheDir.mkdirs()
 
-            val finalFileName = fileName ?: "attachment_${System.currentTimeMillis()}"
+            val finalFileName = fileName?.let(FileOperations::cleanName) ?: "attachment_${System.currentTimeMillis()}"
             val file = File(cacheDir, finalFileName)
             file.writeBytes(fileBytes)
 
@@ -1695,7 +1696,7 @@ class ReaderViewModel(
 
     fun printDocument() {
         try {
-            val fileName = _state.value.documentTitle ?: File(pdfPath).nameWithoutExtension
+            val fileName = _state.value.documentTitle ?: FileOperations.displayName(pdfPath).substringBeforeLast('.')
             pdfViewer?.printFile(fileName)
         } catch (e: Exception) {
             viewModelScope.launch {
@@ -1860,12 +1861,12 @@ class ReaderViewModel(
 
     /** Suggested filename for the decrypted copy. */
     fun getDecryptedFileName(): String {
-        return "${File(pdfPath).nameWithoutExtension}-unlocked.pdf"
+        return "${FileOperations.displayName(pdfPath).substringBeforeLast('.')}-unlocked.pdf"
     }
 
     /** Suggested filename for the signed copy. */
     fun getSignedFileName(): String {
-        return "${File(pdfPath).nameWithoutExtension}-signed.pdf"
+        return "${FileOperations.displayName(pdfPath).substringBeforeLast('.')}-signed.pdf"
     }
 
     /** Captured in the app's own UI, optionally kept for next time. */
@@ -2144,7 +2145,7 @@ class ReaderViewModel(
     }
 
     fun getDocumentFileName(): String {
-        return File(pdfPath).name
+        return FileOperations.displayName(pdfPath)
     }
 
     /** Suggested name for the highlighted copy, so it is not mistaken for the original. */
