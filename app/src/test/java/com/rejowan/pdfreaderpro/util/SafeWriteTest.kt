@@ -205,11 +205,14 @@ class SafeWriteTest {
             if (reads++ > 0) throw IOException("gone")
             ByteArrayInputStream(target.readBytes())
         }
-        every { context.getString(any()) } returns "could not be checked"
+        val documents = folder.newFolder("documents")
 
-        val outcome = runCatching { save(source) }
+        val outcome = runCatching { saveKeepingIn { documents } }
 
-        assertEquals("could not be checked", outcome.exceptionOrNull()?.message)
+        // It may have arrived, so it stays, and what was there before is kept beside it.
+        val kept = (outcome.exceptionOrNull() as OriginalKeptException).backup
+        assertEquals(documents, kept.parentFile)
+        assertEquals("%PDF-1.4 what was there", kept.readText())
     }
 
     @Test
@@ -219,5 +222,68 @@ class SafeWriteTest {
         save(source)
 
         assertEquals(emptyList<String>(), context.cacheDir.list()!!.toList())
+    }
+
+    private fun withSync(
+        sync: (java.io.FileDescriptor) -> Unit,
+        regular: Boolean = true,
+        block: () -> Unit
+    ) {
+        val (before, wasRegular) = Durable.sync to Durable.isRegularFile
+        Durable.sync = sync
+        Durable.isRegularFile = { regular }
+        try {
+            block()
+        } finally {
+            Durable.sync = before
+            Durable.isRegularFile = wasRegular
+        }
+    }
+
+    @Test
+    fun `the new content is flushed to the storage before the old one is let go`() {
+        destination(target)
+        val storedAtFlush = mutableListOf<String>()
+
+        withSync({ storedAtFlush += target.readText() }) { save(source) }
+
+        assertEquals(listOf("%PDF-1.4 the new contents"), storedAtFlush)
+    }
+
+    @Test
+    fun `a flush that fails puts back what was there`() {
+        destination(target)
+        var flushes = 0
+        var failed = false
+
+        withSync({ if (flushes++ == 0) throw java.io.SyncFailedException("card gone") }) {
+            failed = runCatching { save(source) }.isFailure
+        }
+
+        assertTrue(failed)
+        assertEquals("%PDF-1.4 what was there", target.readText())
+    }
+
+    @Test
+    fun `where nothing can be flushed or read back the old content is kept`() {
+        destination(target)
+        var reads = 0
+        every { context.contentResolver.openInputStream(uri) } answers {
+            if (reads++ > 0) throw IOException("cannot be read back")
+            ByteArrayInputStream(target.readBytes())
+        }
+        val keepIn = folder.newFolder("kept")
+        var outcome: Result<Unit>? = null
+
+        withSync({ throw java.io.SyncFailedException("a pipe") }, regular = false) {
+            outcome = runCatching {
+                SafeWrite.toUri(context, uri, keepIn = { keepIn }) { out ->
+                    source.inputStream().use { it.copyTo(out) }
+                }
+            }
+        }
+
+        val failure = outcome?.exceptionOrNull() as OriginalKeptException
+        assertEquals("%PDF-1.4 what was there", failure.backup.readText())
     }
 }

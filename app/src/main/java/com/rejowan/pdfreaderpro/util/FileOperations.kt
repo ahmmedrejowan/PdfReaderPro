@@ -308,7 +308,7 @@ object FileOperations {
     suspend fun replaceFile(context: Context, source: File, target: File) = withContext(Dispatchers.IO) {
         val staging = File(target.parentFile, "${target.name}.replacing")
         try {
-            source.copyTo(staging, overwrite = true)
+            Durable.copy(source, staging)
             if (!staging.renameTo(target)) copyOverKeepingBackup(staging, target)
         } finally {
             if (staging.exists()) staging.delete()
@@ -334,9 +334,7 @@ object FileOperations {
     internal fun copyOverKeepingBackup(
         from: File,
         target: File,
-        copy: (File, File) -> Unit = { source, destination ->
-            source.copyTo(destination, overwrite = true)
-        }
+        copy: (File, File) -> Unit = Durable::copy
     ) {
         // Never over a copy an earlier failure left: the file beside it may be damaged.
         val backup = freeOriginalName(target.parentFile, target.nameWithoutExtension)

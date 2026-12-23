@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rejowan.pdfreaderpro.util.Durable
 import com.rejowan.pdfreaderpro.util.SafeWrite
 import com.rejowan.pdfreaderpro.R
 import com.rejowan.pdfreaderpro.data.local.PasswordStorage
@@ -2180,13 +2181,11 @@ class ReaderViewModel(
 
                     val staging = File(target.parentFile, "${target.name}.signing")
                     try {
-                        staging.outputStream().use { it.write(bytes) }
+                        Durable.write(bytes, staging)
                         if (!staging.renameTo(target)) {
                             // Different filesystem, or a provider that will not
                             // rename: fall back to copying the bytes across.
-                            staging.inputStream().use { input ->
-                                target.outputStream().use { output -> input.copyTo(output) }
-                            }
+                            Durable.copy(staging, target)
                         }
                     } finally {
                         if (staging.exists()) staging.delete()

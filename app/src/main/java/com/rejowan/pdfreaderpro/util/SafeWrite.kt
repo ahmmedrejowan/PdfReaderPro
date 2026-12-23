@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.SyncFailedException
 
 /** Writes a document to a destination the user picked, which may be the document itself. */
 object SafeWrite {
@@ -55,8 +56,14 @@ object SafeWrite {
             try {
                 write(context, uri, staged)
             } catch (e: SaveUncheckedException) {
-                // The write may well be good, so it is not undone.
-                throw e
+                // The write may well be good, so it is not undone. What was there
+                // before is kept, because nobody has seen that the new content arrived.
+                if (previous.length() == 0L) throw e
+                onlyCopyLeft = true
+                val kept = moveWherePeopleCanReachIt(context, uri, previous, keepIn)
+                throw OriginalKeptException(
+                    kept, e, context.getString(R.string.error_unchecked_original_kept, kept.path)
+                )
             } catch (e: Exception) {
                 if (previous.length() > 0) {
                     try {
@@ -97,15 +104,31 @@ object SafeWrite {
             plain = true
             resolver.openOutputStream(uri, "w")
         } ?: throw IOException("Could not open the destination file")
+        var flushed = false
         stream.use { output ->
             from.inputStream().use { it.copyTo(output) }
-            if (plain && output is FileOutputStream) {
-                runCatching { output.channel.truncate(output.channel.position()) }
+            if (output is FileOutputStream) {
+                if (plain) runCatching { output.channel.truncate(output.channel.position()) }
+                flushed = flush(output)
             }
         }
         // With "w" some storage apps keep the end of a longer file, and a PDF is read
         // from its end. So what is there now is compared with what was written.
-        if (plain) requireSameAsWritten(context, uri, from)
+        // The same where the destination could not be flushed to its storage.
+        if (plain || !flushed) requireSameAsWritten(context, uri, from)
+    }
+
+    /**
+     * Waits until the storage holds what was written. False where that cannot be asked
+     * for. A file that fails to flush has not been saved, so that error is passed on.
+     */
+    private fun flush(output: FileOutputStream): Boolean = try {
+        Durable.sync(output.fd)
+        true
+    } catch (e: SyncFailedException) {
+        if (Durable.isRegularFile(output.fd)) throw e
+        Timber.d(e, "The destination cannot be flushed")
+        false
     }
 
     private fun requireSameAsWritten(context: Context, uri: Uri, written: File) {
@@ -148,7 +171,7 @@ object SafeWrite {
         val kept = FileOperations.freeOriginalName(
             folder, File(name ?: "document").nameWithoutExtension
         )
-        previous.copyTo(kept)
+        Durable.copy(previous, kept)
         previous.delete()
         kept
     }.getOrElse {
