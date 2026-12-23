@@ -433,8 +433,64 @@ class FileOperationsTest {
 
         val path = FileOperations.copyContentUriToCache(context, uri)!!
 
-        assertTrue(File(path).invariantSeparatorsPath.endsWith("shared_pdfs/report.pdf"))
+        assertEquals("report.pdf", FileOperations.displayName(path))
         assertEquals("%PDF-1.4 report", File(path).readText())
+    }
+
+    @Test
+    fun `the name given by the sender never becomes part of the path`() {
+        val names = listOf(
+            "../../outside.pdf", "..\\..\\outside.pdf", "/data/local/outside.pdf", "..", "",
+            "line\nbreak.pdf", "a".repeat(400) + ".pdf"
+        )
+        val shared = File(tempDir, "shared_pdfs").canonicalFile
+
+        names.forEachIndexed { index, name ->
+            val path = FileOperations.copyContentUriToCache(context, contentUri(name, "document $index"))
+            assertNotNull("not copied: $name", path)
+            assertEquals(name, shared, File(path!!).canonicalFile.parentFile)
+            val shown = FileOperations.displayName(path)
+            assertTrue(shown, shown.isNotBlank() && shown.length <= 200)
+            assertFalse(shown, shown.any { it == '/' || it == '\\' || it.isISOControl() })
+        }
+    }
+
+    @Test
+    fun `a copy made by an earlier version is used again for the same document`() {
+        // Highlights are stored against the path, so it must not change under them.
+        val earlier = File(tempDir, "shared_pdfs/report.pdf").apply {
+            parentFile!!.mkdirs()
+            writeText("%PDF-1.4 report")
+        }
+
+        val path = FileOperations.copyContentUriToCache(context, contentUri("report.pdf", "%PDF-1.4 report"))
+
+        assertEquals(earlier.canonicalPath, File(path!!).canonicalPath)
+    }
+
+    @Test
+    fun `receiving a document again keeps it from being cleared out`() {
+        val uri = contentUri("report.pdf", "%PDF-1.4 report")
+        val path = FileOperations.copyContentUriToCache(context, uri)!!
+        File(path).setLastModified(System.currentTimeMillis() - 60L * 24 * 60 * 60 * 1000)
+
+        FileOperations.copyContentUriToCache(context, uri)
+        FileOperations.cleanupOldCachedPdfs(context)
+
+        assertTrue(File(path).exists())
+        assertEquals("report.pdf", FileOperations.displayName(path))
+    }
+
+    @Test
+    fun `a path inside the app's own data is not used in place`() {
+        val data = File(tempDir, "data").apply { mkdirs() }
+        every { context.applicationInfo } returns
+            android.content.pm.ApplicationInfo().also { it.dataDir = data.absolutePath }
+        val private = File(data, "settings").apply { writeText("private") }
+
+        val path = FileOperations.resolveUriToPath(context, uriBackedBy(private.absolutePath))!!
+
+        assertTrue(path.contains("shared_pdfs"))
     }
 
     @Test
@@ -451,15 +507,14 @@ class FileOperationsTest {
     }
 
     @Test
-    fun `a changed document under the same name replaces the old copy`() {
-        val stale = contentUri("report.pdf", "%PDF-1.4 old version")
-        FileOperations.copyContentUriToCache(context, stale)
-        val fresh = contentUri("report.pdf", "%PDF-1.4 new version")
+    fun `two documents with the same name are kept apart`() {
+        val first = FileOperations.copyContentUriToCache(context, contentUri("report.pdf", "%PDF-1.4 one"))!!
 
-        val path = FileOperations.copyContentUriToCache(context, fresh)!!
+        val second = FileOperations.copyContentUriToCache(context, contentUri("report.pdf", "%PDF-1.4 two"))!!
 
-        assertEquals("%PDF-1.4 new version", File(path).readText())
-        assertEquals(1, cachedPdfs().size)
+        assertNotEquals(first, second)
+        assertEquals("%PDF-1.4 one", File(first).readText())
+        assertEquals("%PDF-1.4 two", File(second).readText())
     }
 
     @Test
@@ -531,6 +586,17 @@ class FileOperationsTest {
         assertTrue(path.contains("shared_pdfs"))
     }
     // endregion
+
+    @Test
+    fun `a name from elsewhere is reduced to a plain file name`() {
+        assertEquals("c.pdf", FileOperations.cleanName("../a/b/c.pdf"))
+        assertEquals("c.pdf", FileOperations.cleanName("a\\b\\c.pdf"))
+        assertEquals("ab.pdf", FileOperations.cleanName("a\u0000b.pdf"))
+        assertEquals("document.pdf", FileOperations.cleanName(".."))
+        assertEquals("document.pdf", FileOperations.cleanName(null))
+        val long = FileOperations.cleanName("a".repeat(400) + ".pdf")
+        assertTrue(long.length <= 200 && long.endsWith(".pdf"))
+    }
 
     // region Clearing out old copies
     @Test

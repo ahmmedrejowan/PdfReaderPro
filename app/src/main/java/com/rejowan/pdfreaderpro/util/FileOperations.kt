@@ -103,6 +103,11 @@ object FileOperations {
         }
     }
 
+    /** The name to show for a document. */
+    fun displayName(path: String): String = File(path).name
+
+    internal fun cleanName(name: String?): String = name.orEmpty()
+
     /**
      * Cleans up old cached PDFs that are older than MAX_CACHE_AGE_MS.
      */
