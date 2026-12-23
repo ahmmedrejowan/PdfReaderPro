@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.rotate
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -336,7 +337,7 @@ class RotateViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/rotate_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {

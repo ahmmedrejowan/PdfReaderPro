@@ -2,6 +2,7 @@ package com.rejowan.pdfreaderpro.presentation.screens.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rejowan.pdfreaderpro.data.DocumentData
 import com.rejowan.pdfreaderpro.domain.model.FolderSortOption
 import com.rejowan.pdfreaderpro.domain.model.PdfFile
 import com.rejowan.pdfreaderpro.domain.model.PdfFolder
@@ -29,7 +30,8 @@ class HomeViewModel(
     private val pdfFileRepository: PdfFileRepository,
     private val recentRepository: RecentRepository,
     private val favoriteRepository: FavoriteRepository,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val documentData: DocumentData
 ) : ViewModel() {
 
     private val _isLoading = MutableStateFlow(true)
@@ -287,6 +289,7 @@ class HomeViewModel(
                 favoriteRepository.updatePath(oldPath, newPath, newFileName)
                 // Update path in recent if present
                 recentRepository.updatePath(oldPath, newPath, newFileName)
+                documentData.move(oldPath, newPath)
                 // Refresh the file list
                 pdfFileRepository.refreshPdfs()
                 onComplete(true)

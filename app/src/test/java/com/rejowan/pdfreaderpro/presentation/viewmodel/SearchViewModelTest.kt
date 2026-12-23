@@ -31,6 +31,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModelTest {
 
+    private val documentData = mockk<com.rejowan.pdfreaderpro.data.DocumentData>(relaxed = true)
+
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var pdfFileRepository: PdfFileRepository
@@ -62,7 +64,8 @@ class SearchViewModelTest {
         return SearchViewModel(
             pdfFileRepository = pdfFileRepository,
             favoriteRepository = favoriteRepository,
-            recentRepository = recentRepository
+            recentRepository = recentRepository,
+            documentData = documentData
         )
     }
 

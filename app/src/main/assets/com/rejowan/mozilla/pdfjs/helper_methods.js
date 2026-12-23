@@ -17,6 +17,7 @@ function openUrl(args) {
             JWI.onAnnotationEditor(type);
         };
 
+        watchSignatureChanges();
         JWI.onLoadSuccess(PDFViewerApplication.pagesCount);
     };
     PDFViewerApplication.eventBus.on("pagerendered", callback);
@@ -1156,6 +1157,42 @@ function waitFor(test, timeoutMs, onReady, onTimeout) {
 /** How many signatures are currently placed but not yet written to a copy. */
 function countPlacedSignatures() {
     return document.querySelectorAll(".signatureEditor").length;
+}
+
+/** Gives a placed signature the size, in PDF units, that it had when stored. */
+function resizeSignatureTo(key, width, height) {
+    const editor = PDFViewerApplication.pdfDocument?.annotationStorage?.getRawValue(key);
+    if (!editor?.div) return false;
+    const [pageWidth, pageHeight] = editor.pageDimensions;
+    const [parentWidth, parentHeight] = editor.parentDimensions;
+    editor.width = width / pageWidth;
+    editor.height = height / pageHeight;
+    editor.setDims(parentWidth * editor.width, parentHeight * editor.height);
+    editor.fixAndSetPosition();
+    return true;
+}
+
+/**
+ * Tells the app when a placed signature has been moved, resized or removed. The
+ * viewer raises no event for those, so the list is compared after each gesture.
+ */
+function watchSignatureChanges() {
+    if (window.jwiSignatureWatch) {
+        window.jwiSignatureWatch.last = null;
+        return;
+    }
+    // null rather than "[]": placing raises no gesture, so a first report of
+    // nothing placed has to get through.
+    const watch = window.jwiSignatureWatch = { last: null };
+    const check = () => setTimeout(() => {
+        if (!PDFViewerApplication.pdfDocument) return;
+        const now = getPlacedSignatures();
+        if (now !== watch.last) {
+            watch.last = now;
+            JWI.onSignaturesChanged(now);
+        }
+    }, 150);
+    ["pointerup", "keyup"].forEach((type) => window.addEventListener(type, check, true));
 }
 
 /**

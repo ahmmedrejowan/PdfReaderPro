@@ -37,6 +37,8 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
 
+    private val documentData = mockk<com.rejowan.pdfreaderpro.data.DocumentData>(relaxed = true)
+
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var pdfFileRepository: PdfFileRepository
@@ -77,7 +79,8 @@ class HomeViewModelTest {
             pdfFileRepository = pdfFileRepository,
             recentRepository = recentRepository,
             favoriteRepository = favoriteRepository,
-            preferencesRepository = preferencesRepository
+            preferencesRepository = preferencesRepository,
+            documentData = documentData
         )
     }
 
@@ -682,6 +685,7 @@ class HomeViewModelTest {
         coVerify {
             recentRepository.updatePath(document.absolutePath, any(), "after.pdf")
         }
+        coVerify { documentData.move(document.absolutePath, File(folder.root, "after.pdf").absolutePath) }
     }
 
     @Test

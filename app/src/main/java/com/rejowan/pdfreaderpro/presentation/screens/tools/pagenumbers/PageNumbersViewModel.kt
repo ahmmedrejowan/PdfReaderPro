@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.pagenumbers
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -251,7 +252,7 @@ class PageNumbersViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/pagenumbers_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {

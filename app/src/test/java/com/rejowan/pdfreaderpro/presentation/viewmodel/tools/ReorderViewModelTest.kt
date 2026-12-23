@@ -430,6 +430,8 @@ class ReorderViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.movePage(0, 1)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val source = File(vm.state.value.sourceFile!!.path)
         val before = source.readText()
         coEvery { pdfToolsRepository.getPageCount(match { "reorder_temp" in it }) } returns
@@ -589,6 +591,8 @@ class ReorderViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.movePage(0, 1)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val sourcePath = vm.state.value.sourceFile!!.path
         val target = slot<String>()
         coEvery {
@@ -651,6 +655,8 @@ class ReorderViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.movePage(0, 1)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val target = slot<String>()
         coEvery {
             pdfToolsRepository.reorderPages(any(), capture(target), any(), any())

@@ -1792,4 +1792,5 @@
         <item quantity="one">of %1$d file</item>
         <item quantity="other">of %1$d files</item>
     </plurals>
+    <string name="viewer_stopped">The viewer stopped, possibly because the document needs more memory than is free.</string>
 </resources>

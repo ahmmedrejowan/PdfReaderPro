@@ -2,6 +2,7 @@ package com.rejowan.pdfreaderpro.presentation.screens.folder
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rejowan.pdfreaderpro.data.DocumentData
 import com.rejowan.pdfreaderpro.domain.model.PdfFile
 import com.rejowan.pdfreaderpro.domain.model.SortOption
 import com.rejowan.pdfreaderpro.domain.model.ViewMode
@@ -21,7 +22,8 @@ class FolderDetailViewModel(
     private val pdfFileRepository: PdfFileRepository,
     private val favoriteRepository: FavoriteRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val recentRepository: RecentRepository
+    private val recentRepository: RecentRepository,
+    private val documentData: DocumentData
 ) : ViewModel() {
 
     private val _files = MutableStateFlow<List<PdfFile>>(emptyList())
@@ -177,6 +179,7 @@ class FolderDetailViewModel(
                 favoriteRepository.updatePath(oldPath, newPath, newFileName)
                 // Update path in recent if present
                 recentRepository.updatePath(oldPath, newPath, newFileName)
+                documentData.move(oldPath, newPath)
                 // Refresh the main PDF repository
                 pdfFileRepository.refreshPdfs()
                 onComplete(true)

@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.reorder
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -209,7 +210,7 @@ class ReorderViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/reorder_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {

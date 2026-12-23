@@ -2,6 +2,7 @@ package com.rejowan.pdfreaderpro.presentation.screens.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rejowan.pdfreaderpro.data.DocumentData
 import com.rejowan.pdfreaderpro.domain.model.PdfFile
 import com.rejowan.pdfreaderpro.domain.repository.FavoriteRepository
 import com.rejowan.pdfreaderpro.domain.repository.PdfFileRepository
@@ -26,7 +27,8 @@ import kotlinx.coroutines.launch
 class SearchViewModel(
     private val pdfFileRepository: PdfFileRepository,
     private val favoriteRepository: FavoriteRepository,
-    private val recentRepository: RecentRepository
+    private val recentRepository: RecentRepository,
+    private val documentData: DocumentData
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -83,6 +85,7 @@ class SearchViewModel(
                 favoriteRepository.updatePath(oldPath, newPath, newFileName)
                 // Update path in recent if present
                 recentRepository.updatePath(oldPath, newPath, newFileName)
+                documentData.move(oldPath, newPath)
                 // Re-trigger search to refresh results
                 val currentQuery = _searchQuery.value
                 _searchQuery.value = ""

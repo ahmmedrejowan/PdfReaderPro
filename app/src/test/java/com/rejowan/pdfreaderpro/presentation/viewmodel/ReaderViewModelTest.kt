@@ -55,6 +55,7 @@ import com.rejowan.pdfreaderpro.presentation.components.pdf.PdfEditor
 import com.rejowan.pdfreaderpro.presentation.components.pdf.PdfListener
 import com.rejowan.pdfreaderpro.presentation.components.pdf.PdfViewer
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.TestScope
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -1543,6 +1544,140 @@ class ReaderViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { signatureDao.insert(any()) }
+    }
+    // endregion
+
+    @Test
+    fun `a viewer whose renderer dies is replaced by an error that can be retried`() = runTest {
+        every { applicationContext.getString(any()) } returns "The viewer stopped"
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+
+        listener.onRenderProcessGone(null)
+        advanceUntilIdle()
+
+        assertEquals("The viewer stopped", vm.state.value.error)
+        assertFalse(vm.state.value.isLoading)
+    }
+
+    // region Changes made in the viewer
+    private fun TestScope.placeOne(vm: ReaderViewModel): PdfListener {
+        val listener = attachViewer(vm)
+        vm.onSignatureCaptured(signatureBitmap(), remember = false)
+        waitFor("placement") { placementsAskedFor > 0 }
+        viewerReports(placedJson())
+        coEvery { signatureDao.insert(any()) } returns 9L
+        listener.onSignaturePlaced(true)
+        advanceUntilIdle()
+        coVerify { signatureDao.insert(any()) }
+        return listener
+    }
+
+    @Test
+    fun `a signature moved or resized in the viewer is saved where it now is`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+        val saved = slot<SignatureEntity>()
+        coEvery { signatureDao.update(capture(saved)) } returns Unit
+
+        listener.onSignaturesChanged(placedJson(rect = "[1.0,2.0,3.0,4.0]"))
+        advanceUntilIdle()
+
+        assertEquals(9L, saved.captured.id)
+        assertEquals(
+            listOf(1f, 2f, 3f, 4f),
+            with(saved.captured) { listOf(rectLeft, rectBottom, rectRight, rectTop) }
+        )
+    }
+
+    @Test
+    fun `a signature deleted in the viewer does not come back`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+
+        listener.onSignaturesChanged("[]")
+        advanceUntilIdle()
+
+        coVerify { signatureDao.deleteById(9L) }
+    }
+
+    @Test
+    fun `a report that cannot be read removes nothing`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+
+        listener.onSignaturesChanged("not json")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { signatureDao.deleteById(any()) }
+    }
+
+    @Test
+    fun `a placement removed from the list is not removed again by the viewer's report`() = runTest {
+        val vm = createViewModel()
+        val listener = placeOne(vm)
+
+        vm.onAction(ReaderAction.RemovePlacedSignature(9L))
+        advanceUntilIdle()
+        listener.onSignaturesChanged("[]")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { signatureDao.deleteById(9L) }
+    }
+
+    @Test
+    fun `a replay that fails does not stop the page being remembered`() = runTest {
+        val image = folder.newFile("sig.png").apply { writeText("png") }
+        coEvery { signatureDao.get(testPdfPath) } returns
+            listOf(storedSignature(id = 7L, page = 4, imagePath = image.absolutePath))
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+        listener.onPageLoadSuccess(10)
+        waitFor("replay") { placementsAskedFor > 0 }
+
+        listener.onSignaturePlaced(false)
+        listener.onPageChange(8)
+        advanceUntilIdle()
+
+        coVerify { recentRepository.updateLastPage(testPdfPath, 7) }
+    }
+
+    @Test
+    fun `a stored signature is replayed onto its own page`() = runTest {
+        val image = folder.newFile("sig.png").apply { writeText("png") }
+        coEvery { signatureDao.get(testPdfPath) } returns
+            listOf(storedSignature(id = 7L, page = 4, imagePath = image.absolutePath))
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+
+        listener.onPageLoadSuccess(10)
+        waitFor("replay") { placementsAskedFor > 0 }
+
+        verifyOrder {
+            viewer.goToPage(5)
+            editor.placeSignatureImage(any(), any())
+        }
+    }
+
+    @Test
+    fun `replaying signatures leaves the reader on the page it was opening`() = runTest {
+        val image = folder.newFile("sig.png").apply { writeText("png") }
+        coEvery { signatureDao.get(testPdfPath) } returns
+            listOf(storedSignature(id = 7L, page = 4, imagePath = image.absolutePath))
+        coEvery { recentRepository.getLastPage(testPdfPath) } returns 2
+        val vm = createViewModel()
+        val listener = attachViewer(vm)
+        viewerReports(placedJson(page = 4))
+
+        listener.onPageLoadSuccess(10)
+        waitFor("replay") { placementsAskedFor > 0 }
+        listener.onSignaturePlaced(true)
+        advanceUntilIdle()
+
+        verifyOrder {
+            viewer.goToPage(5)
+            viewer.goToPage(3)
+        }
     }
     // endregion
 

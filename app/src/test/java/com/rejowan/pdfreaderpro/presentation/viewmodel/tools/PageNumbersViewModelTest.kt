@@ -1161,6 +1161,8 @@ class PageNumbersViewModelTest {
         val vm = createViewModel()
         loadDocument(vm)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val sourcePath = vm.state.value.sourceFile!!.path
         val target = slot<String>()
         coEvery {

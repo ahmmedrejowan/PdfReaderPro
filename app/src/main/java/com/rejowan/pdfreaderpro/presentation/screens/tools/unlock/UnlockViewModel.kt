@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.unlock
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.net.Uri
 import android.os.Environment
@@ -134,7 +135,7 @@ class UnlockViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/unlock_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {

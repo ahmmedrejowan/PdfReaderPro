@@ -710,6 +710,8 @@ class RemovePagesViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.selectFirstN(2)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val sourcePath = vm.state.value.sourceFile!!.path
         val target = slot<String>()
         // The new file, any path but the source: ten pages less the two selected.
@@ -803,6 +805,8 @@ class RemovePagesViewModelTest {
         val vm = loadDocument(createViewModel())
         vm.selectFirstN(2)
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val target = slot<String>()
         coEvery {
             pdfToolsRepository.removePages(any(), capture(target), any(), any())

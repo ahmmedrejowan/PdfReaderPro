@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.di
 
+import com.rejowan.pdfreaderpro.data.DocumentData
 import com.rejowan.pdfreaderpro.data.repository.FavoriteRepositoryImpl
 import com.rejowan.pdfreaderpro.data.repository.PdfFileRepositoryImpl
 import com.rejowan.pdfreaderpro.data.repository.PdfToolsRepositoryImpl
@@ -31,4 +32,5 @@ val repositoryModule = module {
     single<PdfToolsRepository> { PdfToolsRepositoryImpl(androidContext()) }
     single<UpdateRepository> { UpdateRepositoryImpl(get(), get()) }
     single { ApkDownloadManager(androidContext()) }
+    single { DocumentData(get(), get(), get(), get(), get()) }
 }

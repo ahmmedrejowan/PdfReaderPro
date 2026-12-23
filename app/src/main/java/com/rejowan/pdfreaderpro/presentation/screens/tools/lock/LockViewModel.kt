@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.lock
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -203,7 +204,7 @@ class LockViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/lock_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {

@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.watermark
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -269,7 +270,7 @@ class WatermarkViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/watermark_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {

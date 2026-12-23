@@ -270,6 +270,9 @@ interface PdfListener {
      */
     fun onSignaturePlaced(success: Boolean) {}
 
+    /** The user moved, resized or removed a placed signature. [json] is what is placed now. */
+    fun onSignaturesChanged(json: String) {}
+
     /**
      * Called when the print process is cancelled.
      */

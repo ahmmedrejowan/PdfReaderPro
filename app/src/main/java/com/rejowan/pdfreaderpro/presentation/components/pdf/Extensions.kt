@@ -140,6 +140,7 @@ fun PdfViewer.addListener(
     onSignaturePlaced: ((success: Boolean) -> Unit)? = null,
     onShowEditorMessage: ((message: String) -> Unit)? = null,
     onAnnotationEditor: ((type: PdfEditor.AnnotationEventType) -> Unit)? = null,
+    onSignaturesChanged: ((json: String) -> Unit)? = null,
     onEditorModeStateChange: ((state: PdfEditor.EditorModeState) -> Unit)? = null,
     onScaleLimitChange: ((minPageScale: Float, maxPageScale: Float, defaultPageScale: Float) -> Unit)? = null,
     onActualScaleLimitChange: ((minPageScale: Float, maxPageScale: Float, defaultPageScale: Float) -> Unit)? = null,
@@ -328,6 +329,10 @@ fun PdfViewer.addListener(
 
         override fun onShowEditorMessage(message: String) {
             onShowEditorMessage?.invoke(message)
+        }
+
+        override fun onSignaturesChanged(json: String) {
+            onSignaturesChanged?.invoke(json)
         }
 
         override fun onAnnotationEditor(type: PdfEditor.AnnotationEventType) {

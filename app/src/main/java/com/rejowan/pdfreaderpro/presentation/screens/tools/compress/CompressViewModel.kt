@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.compress
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -220,7 +221,7 @@ class CompressViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 // Write to temp file first, then replace original
                 tempPath = "${context.cacheDir}/compress_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
