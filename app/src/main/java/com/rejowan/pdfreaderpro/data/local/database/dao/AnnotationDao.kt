@@ -77,4 +77,7 @@ interface AnnotationDao {
 
     @Query("SELECT COUNT(*) FROM annotations WHERE pdfPath = :pdfPath")
     suspend fun getCountForPdf(pdfPath: String): Int
+
+    @Query("UPDATE OR REPLACE annotations SET pdfPath = :newPath WHERE pdfPath = :oldPath")
+    suspend fun updatePath(oldPath: String, newPath: String)
 }

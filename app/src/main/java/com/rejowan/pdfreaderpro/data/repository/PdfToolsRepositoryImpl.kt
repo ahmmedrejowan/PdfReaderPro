@@ -420,9 +420,11 @@ class PdfToolsRepositoryImpl(
         }
     }
 
-    override suspend fun getPageCount(inputPath: String): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun getPageCount(inputPath: String, password: String?): Result<Int> = withContext(Dispatchers.IO) {
         try {
-            val pdfDoc = PdfDocument(PdfReader(inputPath))
+            val properties = ReaderProperties()
+            password?.let { properties.setPassword(it.toByteArray()) }
+            val pdfDoc = PdfDocument(PdfReader(inputPath, properties))
             val count = pdfDoc.numberOfPages
             pdfDoc.close()
             Result.success(count)

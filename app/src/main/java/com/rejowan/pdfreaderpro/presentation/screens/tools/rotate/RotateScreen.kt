@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.rotate
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.net.Uri
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -345,6 +346,7 @@ fun RotateScreen(
                             outputFileName = state.outputFileName,
                             onFileNameChange = { viewModel.setOutputFileName(it) },
                             overwriteOriginal = state.overwriteOriginal,
+                            canOverwrite = !LocalContext.current.isAppCopy(state.sourceFile?.path),
                             onOverwriteChange = { viewModel.setOverwriteOriginal(it) },
                             isProcessing = state.isProcessing,
                             progress = state.progress,
@@ -730,6 +732,7 @@ private fun RotateBottomSection(
     outputFileName: String,
     onFileNameChange: (String) -> Unit,
     overwriteOriginal: Boolean,
+    canOverwrite: Boolean,
     onOverwriteChange: (Boolean) -> Unit,
     isProcessing: Boolean,
     progress: Float,
@@ -782,25 +785,27 @@ private fun RotateBottomSection(
             }
         }
 
-        // Overwrite original checkbox
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(value = overwriteOriginal, role = Role.Checkbox, onValueChange = onOverwriteChange)
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = overwriteOriginal,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(checkedColor = AccentOrange)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.overwrite_original_file), style = MaterialTheme.typography.bodyMedium)
+        if (canOverwrite) {
+            // Overwrite original checkbox
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = overwriteOriginal, role = Role.Checkbox, onValueChange = onOverwriteChange)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = overwriteOriginal,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(checkedColor = AccentOrange)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.overwrite_original_file), style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
         // Output filename
-        AnimatedVisibility(visible = !overwriteOriginal) {
+        AnimatedVisibility(visible = !(overwriteOriginal && canOverwrite)) {
             val focusManager = LocalFocusManager.current
             Column {
                 Spacer(modifier = Modifier.height(8.dp))

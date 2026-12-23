@@ -41,4 +41,7 @@ interface SignatureDao {
 
     @Query("SELECT COUNT(*) FROM signatures WHERE pdfPath = :pdfPath")
     suspend fun countFor(pdfPath: String): Int
+
+    @Query("UPDATE OR REPLACE signatures SET pdfPath = :newPath WHERE pdfPath = :oldPath")
+    suspend fun updatePath(oldPath: String, newPath: String)
 }

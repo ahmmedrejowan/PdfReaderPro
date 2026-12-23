@@ -319,6 +319,12 @@ fun ReaderScreen(
         }
     }
 
+    // Opened from another app the reader is the only screen, and popping it would
+    // leave nothing to show.
+    val leaveReader: () -> Unit = {
+        if (!navController.popBackStack()) activity?.finish()
+    }
+
     // Handle events
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -328,10 +334,10 @@ fun ReaderScreen(
                 }
                 is ReaderEvent.NavigateToPage -> { }
                 is ReaderEvent.DocumentClosed -> {
-                    navController.popBackStack()
+                    leaveReader()
                 }
                 is ReaderEvent.DocumentDeleted -> {
-                    navController.popBackStack()
+                    leaveReader()
                 }
                 is ReaderEvent.ShareDocument -> {
                     try {
@@ -381,7 +387,7 @@ fun ReaderScreen(
                 viewModel.onAction(ReaderAction.SubmitPassword(password, remember))
             },
             onDismiss = {
-                navController.popBackStack()
+                leaveReader()
             }
         )
     }
@@ -392,7 +398,7 @@ fun ReaderScreen(
             ErrorState(
                 message = error,
                 onRetry = { viewModel.onAction(ReaderAction.RetryLoad) },
-                onBack = { navController.popBackStack() }
+                onBack = { leaveReader() }
             )
             return
         }
@@ -519,7 +525,7 @@ fun ReaderScreen(
                 ReaderTopBar(
                     title = state.documentTitle ?: "PDF Reader",
                     isVisible = state.isToolbarVisible && !state.isSearchActive && !state.isFullScreen,
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = { leaveReader() },
                     onSearchClick = { viewModel.onAction(ReaderAction.ToggleSearch) },
                     onMenuClick = { viewModel.onAction(ReaderAction.ShowTopBarMenu) },
                     isDarkMode = isDarkMode,

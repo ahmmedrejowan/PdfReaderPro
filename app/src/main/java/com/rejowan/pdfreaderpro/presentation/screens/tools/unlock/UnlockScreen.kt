@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.unlock
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
 import android.content.Intent
@@ -429,25 +430,28 @@ private fun UnlockContent(
 
         // Output section
         if (state.sourceFile.isPasswordProtected) {
-            // Overwrite original checkbox
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(value = state.overwriteOriginal, role = Role.Checkbox, onValueChange = onOverwriteChange)
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(
-                    checked = state.overwriteOriginal,
-                    onCheckedChange = null,
-                    colors = CheckboxDefaults.colors(checkedColor = AccentTeal)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.overwrite_original_file), style = MaterialTheme.typography.bodyMedium)
+            val canOverwrite = !LocalContext.current.isAppCopy(state.sourceFile?.path)
+            if (canOverwrite) {
+                // Overwrite original checkbox
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = state.overwriteOriginal, role = Role.Checkbox, onValueChange = onOverwriteChange)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = state.overwriteOriginal,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(checkedColor = AccentTeal)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.overwrite_original_file), style = MaterialTheme.typography.bodyMedium)
+                }
             }
 
             // Output filename
-            AnimatedVisibility(visible = !state.overwriteOriginal) {
+            AnimatedVisibility(visible = !(state.overwriteOriginal && canOverwrite)) {
                 val focusManager = LocalFocusManager.current
                 Column {
                     Spacer(modifier = Modifier.height(8.dp))

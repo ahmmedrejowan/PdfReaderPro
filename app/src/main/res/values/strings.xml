@@ -630,6 +630,8 @@
     <string name="error_select_pdf_first">Please select a PDF file first</string>
     <string name="error_enter_output_name">Please enter an output file name</string>
     <string name="error_failed_replace_original">Failed to replace original file</string>
+    <string name="error_original_kept">The file could not be replaced or put back. Your original is safe at %1$s</string>
+    <string name="error_destination_unreadable">The file there could not be read, so nothing was changed. Save under a new name instead.</string>
     <string name="error_compression_failed">Compression failed</string>
     <string name="error_add_one_image">Please add at least one image</string>
     <string name="error_convert_images_failed">Failed to convert images to PDF</string>
@@ -1788,4 +1790,7 @@
         <item quantity="one">of %1$d file</item>
         <item quantity="other">of %1$d files</item>
     </plurals>
+    <string name="viewer_stopped">The viewer stopped, possibly because the document needs more memory than is free.</string>
+    <string name="error_save_differs">The file could not be saved correctly there. Save under a new name instead.</string>
+    <string name="error_save_unchecked">The file was written but could not be checked. Open it to make sure, or save under a new name.</string>
 </resources>

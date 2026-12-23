@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rejowan.pdfreaderpro.util.SafeWrite
 import com.rejowan.pdfreaderpro.R
 import com.rejowan.pdfreaderpro.data.local.PasswordStorage
 import com.rejowan.pdfreaderpro.data.local.database.dao.AnnotationDao
@@ -43,6 +44,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import com.rejowan.pdfreaderpro.util.HighlightBaker
 import kotlinx.coroutines.Dispatchers
@@ -482,9 +485,6 @@ class ReaderViewModel(
                 applyHorizontalScrollLock(_state.value.lockHorizontalScroll)
                 // The file's own highlights only become readable once it is open.
                 viewer.loadDocumentHighlights()
-                // Signatures placed but never written into the file, replayed for the
-                // same reason highlights are pushed again here.
-                restoreStoredSignatures()
 
                 // Determine which page to start on
                 val lastPage = storedLastPage // Capture for smart cast
@@ -508,6 +508,10 @@ class ReaderViewModel(
                     // First time opening - scroll to absolute top to show the padding
                     viewer.scrollTo(0)
                 }
+
+                // Signatures placed but never written into the file, replayed for the
+                // same reason highlights are pushed again here.
+                restoreStoredSignatures(returnTo = targetPage)
 
                 // Add to recent files and apply settings
                 viewModelScope.launch {
@@ -568,6 +572,21 @@ class ReaderViewModel(
                     }
                 }
             },
+            onSignaturesChanged = { json ->
+                syncPlacements(json)
+            },
+            onRenderProcessGone = { _ ->
+                // The viewer is dead. The error screen offers Retry, which builds a new one.
+                isRestoringSignatures = false
+                pageToRestoreAfterReload = _state.value.currentPage
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        error = applicationContext.getString(R.string.viewer_stopped)
+                    )
+                }
+                false // Still to be destroyed by the view itself.
+            },
             onPageChange = { pageNumber ->
                 // Library uses 1-based indexing, our state uses 0-based
                 val page = pageNumber - 1
@@ -575,9 +594,12 @@ class ReaderViewModel(
                     val isBookmarked = state.bookmarks.any { it.pageNumber == page }
                     state.copy(currentPage = page, isCurrentPageBookmarked = isBookmarked)
                 }
-                // Save last read page to database
-                viewModelScope.launch {
-                    recentRepository.updateLastPage(pdfPath, page)
+                // Save last read page to database. Replaying signatures turns pages
+                // on the reader's behalf, which is not reading them.
+                if (!isRestoringSignatures) {
+                    viewModelScope.launch {
+                        recentRepository.updateLastPage(pdfPath, page)
+                    }
                 }
             },
             onScaleChange = { scale ->
@@ -1306,6 +1328,8 @@ class ReaderViewModel(
                 // belongs to the file now, exactly as with baked highlights.
                 pdfViewer?.editor?.signatureOn = false
                 viewModelScope.launch {
+                    trackedPlacements.clear()
+                    removedPlacements.clear()
                     signatureDao.deleteAllFor(pdfPath)
                     refreshPlacedSignatures()
                     pageToRestoreAfterReload = _state.value.currentPage
@@ -1742,10 +1766,8 @@ class ReaderViewModel(
                     return@launch
                 }
                 val sourceFile = File(pdfPath)
-                applicationContext.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                    sourceFile.inputStream().use { inputStream ->
-                        inputStream.copyTo(outputStream)
-                    }
+                SafeWrite.toUri(applicationContext, uri) { output ->
+                    sourceFile.inputStream().use { it.copyTo(output) }
                 }
                 _events.send(ReaderEvent.ShowMessage("Document saved successfully"))
             } catch (e: Exception) {
@@ -1771,9 +1793,11 @@ class ReaderViewModel(
             _state.update { it.copy(isBakingHighlights = true) }
             try {
                 val written = withContext(Dispatchers.IO) {
-                    applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                        HighlightBaker.bake(File(pdfPath), output, highlights)
-                    } ?: throw IOException("Could not open the destination file")
+                    var baked = 0
+                    SafeWrite.toUri(applicationContext, uri, SafeWrite::requireReadablePdf) { output ->
+                        baked = HighlightBaker.bake(File(pdfPath), output, highlights)
+                    }
+                    baked
                 }
                 _events.send(
                     ReaderEvent.ShowMessage(
@@ -1829,9 +1853,9 @@ class ReaderViewModel(
                             .unlockPdf(pdfPath, staged.absolutePath, password)
                             .getOrThrow()
 
-                        applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                        SafeWrite.toUri(applicationContext, uri) { output ->
                             staged.inputStream().use { it.copyTo(output) }
-                        } ?: throw IOException("Could not open the destination file")
+                        }
                     } finally {
                         staged.delete()
                     }
@@ -1900,22 +1924,20 @@ class ReaderViewModel(
         viewer.editor.getPlacedSignatures { json ->
             viewModelScope.launch {
                 val placed = decodePlaced(json)
-                // The newest is the one the viewer just created; earlier entries are
-                // already stored.
-                val newest = placed.lastOrNull()
+                // The one the viewer just created; the others are already tracked.
+                val newest = placed.lastOrNull { it.key !in trackedPlacements }
                 if (newest != null && image != null) {
-                    signatureDao.insert(
-                        SignatureEntity(
-                            pdfPath = pdfPath,
-                            pageIndex = newest.pageIndex,
-                            rectLeft = newest.left,
-                            rectBottom = newest.bottom,
-                            rectRight = newest.right,
-                            rectTop = newest.top,
-                            savedSignatureId = savedId,
-                            imagePath = image.absolutePath
-                        )
+                    val row = SignatureEntity(
+                        pdfPath = pdfPath,
+                        pageIndex = newest.pageIndex,
+                        rectLeft = newest.left,
+                        rectBottom = newest.bottom,
+                        rectRight = newest.right,
+                        rectTop = newest.top,
+                        savedSignatureId = savedId,
+                        imagePath = image.absolutePath
                     )
+                    trackedPlacements[newest.key] = row.copy(id = signatureDao.insert(row))
                 }
                 refreshPlacedSignatures()
                 _events.send(
@@ -1954,7 +1976,64 @@ class ReaderViewModel(
         }
     }
 
-    private fun restoreStoredSignatures() {
+    /** Placements in the viewer that have a stored row, by the viewer's key. */
+    private val trackedPlacements = mutableMapOf<String, SignatureEntity>()
+
+    /** Deleted in the viewer, kept in case the user takes that back. */
+    private val removedPlacements = mutableMapOf<String, SignatureEntity>()
+
+    private val placementLock = Mutex()
+
+    /** Makes the stored rows match what the user has done to them in the viewer. */
+    private fun syncPlacements(json: String) {
+        if (isRestoringSignatures) return
+        // Not decodePlaced: an unreadable report must not look like an empty one.
+        val placed = try {
+            placedJson.decodeFromString<List<PlacedSignatureJson>>(json)
+        } catch (e: Exception) {
+            Timber.w(e, "Could not read the changed signatures")
+            return
+        }.associateBy { it.key }
+
+        viewModelScope.launch {
+            placementLock.withLock {
+                trackedPlacements.toMap().forEach { (key, row) ->
+                    val now = placed[key]
+                    if (now == null) {
+                        signatureDao.deleteById(row.id)
+                        trackedPlacements.remove(key)
+                        removedPlacements[key] = row
+                    } else {
+                        val moved = row.copy(
+                            pageIndex = now.pageIndex,
+                            rectLeft = now.left,
+                            rectBottom = now.bottom,
+                            rectRight = now.right,
+                            rectTop = now.top
+                        )
+                        if (moved != row) {
+                            signatureDao.update(moved)
+                            trackedPlacements[key] = moved
+                        }
+                    }
+                }
+                placed.keys.forEach { key ->
+                    removedPlacements.remove(key)?.let { row ->
+                        trackedPlacements[key] = row.copy(id = signatureDao.insert(row.copy(id = 0)))
+                    }
+                }
+            }
+            refreshPlacedSignatures()
+        }
+    }
+
+    /** The page to show again once replaying has finished turning pages. */
+    private var pageAfterRestore: Int? = null
+
+    private fun restoreStoredSignatures(returnTo: Int?) {
+        trackedPlacements.clear()
+        removedPlacements.clear()
+        pageAfterRestore = returnTo
         viewModelScope.launch {
             val stored = signatureDao.get(pdfPath)
             if (stored.isEmpty()) return@launch
@@ -1968,6 +2047,8 @@ class ReaderViewModel(
     private fun restoreNextSignature() {
         val next = signaturesToRestore.removeFirstOrNull()
         if (next == null) {
+            val page = pageAfterRestore
+            if (page != null) pdfViewer?.goToPage(page + 1) else pdfViewer?.scrollTo(0)
             isRestoringSignatures = false
             return
         }
@@ -1983,6 +2064,8 @@ class ReaderViewModel(
             return
         }
         restoringInto = next
+        // The viewer places onto whatever page is showing.
+        viewer.goToPage(next.pageIndex + 1)
         viewModelScope.launch {
             val dataUrl = withContext(Dispatchers.IO) {
                 "data:image/png;base64," + android.util.Base64.encodeToString(
@@ -2005,8 +2088,14 @@ class ReaderViewModel(
             return
         }
         viewer.editor.getPlacedSignatures { json ->
-            val newest = decodePlaced(json).lastOrNull()
+            val newest = decodePlaced(json).lastOrNull { it.key !in trackedPlacements }
             if (newest != null) {
+                trackedPlacements[newest.key] = target
+                viewer.editor.resizeSignatureTo(
+                    newest.key,
+                    target.rectRight - target.rectLeft,
+                    target.rectTop - target.rectBottom
+                )
                 viewer.editor.moveSignatureTo(newest.key, target.rectLeft, target.rectTop)
             }
             _state.update { it.copy(placedSignatures = it.placedSignatures + 1) }
@@ -2124,9 +2213,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                        output.write(bytes)
-                    } ?: throw IOException("Could not open the destination file")
+                    SafeWrite.toUri(applicationContext, uri) { it.write(bytes) }
                 }
                 _events.send(
                     ReaderEvent.ShowMessage(applicationContext.getString(R.string.sign_done))

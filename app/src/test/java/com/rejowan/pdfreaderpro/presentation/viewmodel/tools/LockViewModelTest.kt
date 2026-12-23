@@ -83,7 +83,8 @@ class LockViewModelTest {
             Environment.getExternalStoragePublicDirectory(any())
         } returns folder.newFolder("documents")
 
-        coEvery { pdfToolsRepository.getPageCount(any()) } returns Result.success(10)
+        // Any password: a new file is read back with one before it replaces anything.
+        coEvery { pdfToolsRepository.getPageCount(any(), any()) } returns Result.success(10)
     }
 
     @After
@@ -607,6 +608,8 @@ class LockViewModelTest {
         loadDocument(vm)
         vm.setOwnerPassword("owner-pass")
         vm.setOverwriteOriginal(true)
+        // As if the document had been opened by path rather than copied in.
+        every { context.cacheDir } returns folder.newFolder()
         val sourcePath = vm.state.value.sourceFile!!.path
         val target = slot<String>()
         coEvery {

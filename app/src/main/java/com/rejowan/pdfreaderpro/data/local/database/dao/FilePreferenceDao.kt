@@ -25,4 +25,7 @@ interface FilePreferenceDao {
 
     @Query("DELETE FROM file_preferences")
     suspend fun clearAll()
+
+    @Query("UPDATE OR REPLACE file_preferences SET pdfPath = :newPath WHERE pdfPath = :oldPath")
+    suspend fun updatePath(oldPath: String, newPath: String)
 }

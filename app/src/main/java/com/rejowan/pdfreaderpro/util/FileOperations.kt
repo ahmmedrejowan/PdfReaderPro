@@ -318,18 +318,47 @@ object FileOperations {
         MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf("application/pdf"), null)
     }
 
-    /** Copies [from] over [target], putting the original back if the copy fails. */
-    internal fun copyOverKeepingBackup(from: File, target: File) {
-        val backup = File(target.parentFile, "${target.name}.backup")
-        target.copyTo(backup, overwrite = true)
-        try {
-            from.copyTo(target, overwrite = true)
-        } catch (e: Exception) {
-            backup.copyTo(target, overwrite = true)
-            throw e
-        } finally {
-            backup.delete()
+    /** "name (original).pdf" in [folder], or the next number that is not taken. */
+    internal fun freeOriginalName(folder: File?, name: String): File =
+        generateSequence(1) { it + 1 }
+            .map { number ->
+                val suffix = if (number == 1) "original" else "original $number"
+                File(folder, "$name ($suffix).pdf")
+            }
+            .first { !it.exists() }
+
+    /**
+     * Copies [from] over [target], putting the original back if the copy fails. If that
+     * fails as well, [OriginalKeptException] says where the only good copy now is.
+     */
+    internal fun copyOverKeepingBackup(
+        from: File,
+        target: File,
+        copy: (File, File) -> Unit = { source, destination ->
+            source.copyTo(destination, overwrite = true)
         }
+    ) {
+        // Never over a copy an earlier failure left: the file beside it may be damaged.
+        val backup = freeOriginalName(target.parentFile, target.nameWithoutExtension)
+        try {
+            copy(target, backup)
+        } catch (e: Exception) {
+            backup.delete()
+            throw e
+        }
+        try {
+            copy(from, target)
+        } catch (e: Exception) {
+            try {
+                copy(backup, target)
+            } catch (restoring: Exception) {
+                e.addSuppressed(restoring)
+                throw OriginalKeptException(backup, e)
+            }
+            backup.delete()
+            throw e
+        }
+        backup.delete()
     }
 
     fun fileExists(filePath: String): Boolean {

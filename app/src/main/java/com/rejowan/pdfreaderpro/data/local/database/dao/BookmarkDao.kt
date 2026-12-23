@@ -41,4 +41,7 @@ interface BookmarkDao {
 
     @Query("DELETE FROM bookmarks")
     suspend fun clearAll()
+
+    @Query("UPDATE OR REPLACE bookmarks SET pdfPath = :newPath WHERE pdfPath = :oldPath")
+    suspend fun updatePath(oldPath: String, newPath: String)
 }

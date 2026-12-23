@@ -34,6 +34,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class FolderDetailViewModelTest {
 
+    private val documentData = mockk<com.rejowan.pdfreaderpro.data.DocumentData>(relaxed = true)
+
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var pdfFileRepository: PdfFileRepository
@@ -103,7 +105,8 @@ class FolderDetailViewModelTest {
             pdfFileRepository = pdfFileRepository,
             favoriteRepository = favoriteRepository,
             preferencesRepository = preferencesRepository,
-            recentRepository = recentRepository
+            recentRepository = recentRepository,
+            documentData = documentData
         )
     }
 

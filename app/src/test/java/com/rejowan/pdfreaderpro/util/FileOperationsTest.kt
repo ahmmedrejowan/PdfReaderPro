@@ -1,5 +1,7 @@
 package com.rejowan.pdfreaderpro.util
 
+import org.junit.rules.Timeout
+import org.junit.Rule
 import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
@@ -19,6 +21,10 @@ import java.io.ByteArrayInputStream
 import java.io.File
 
 class FileOperationsTest {
+
+    // A loop fails here instead of running on until memory or patience is gone.
+    @get:Rule
+    val timeLimit: Timeout = Timeout.seconds(30)
 
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
@@ -692,7 +698,7 @@ class FileOperationsTest {
         FileOperations.copyOverKeepingBackup(staging, target)
 
         assertEquals("new", target.readText())
-        assertFalse(File(dir, "doc.pdf.backup").exists())
+        assertFalse(File(dir, "doc (original).pdf").exists())
         dir.deleteRecursively()
     }
 
@@ -705,7 +711,48 @@ class FileOperationsTest {
 
         assertTrue(failure.isFailure)
         assertEquals("original", target.readText())
-        assertFalse(File(dir, "doc.pdf.backup").exists())
+        assertFalse(File(dir, "doc (original).pdf").exists())
+        dir.deleteRecursively()
+    }
+
+    /** Copies, except that every write onto [target] breaks off half way. */
+    private fun failingOnto(target: File): (File, File) -> Unit = { from, to ->
+        if (to == target) {
+            to.writeText("half")
+            throw java.io.IOException("disk full")
+        }
+        from.copyTo(to, overwrite = true)
+    }
+
+    @Test
+    fun `an original that cannot be put back is kept and named`() {
+        val dir = createTempDir()
+        val target = File(dir, "doc.pdf").apply { writeText("original") }
+        val staging = File(dir, "doc.pdf.replacing").apply { writeText("new") }
+
+        val failure = runCatching {
+            FileOperations.copyOverKeepingBackup(staging, target, failingOnto(target))
+        }.exceptionOrNull()
+
+        val kept = (failure as OriginalKeptException).backup
+        assertEquals("original", kept.readText())
+        assertEquals("doc (original).pdf", kept.name)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `a copy kept by an earlier failure is never written over`() {
+        val dir = createTempDir()
+        val target = File(dir, "doc.pdf").apply { writeText("damaged") }
+        val earlier = File(dir, "doc (original).pdf").apply { writeText("the good one") }
+        val staging = File(dir, "doc.pdf.replacing").apply { writeText("new") }
+
+        runCatching {
+            FileOperations.copyOverKeepingBackup(staging, target, failingOnto(target))
+        }
+
+        assertEquals("the good one", earlier.readText())
+        assertEquals("damaged", File(dir, "doc (original 2).pdf").readText())
         dir.deleteRecursively()
     }
 

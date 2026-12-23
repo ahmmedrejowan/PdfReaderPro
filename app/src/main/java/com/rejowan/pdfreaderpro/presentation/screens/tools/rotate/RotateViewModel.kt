@@ -1,5 +1,6 @@
 package com.rejowan.pdfreaderpro.presentation.screens.tools.rotate
 
+import com.rejowan.pdfreaderpro.util.isAppCopy
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -11,7 +12,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.annotation.StringRes
 import com.rejowan.pdfreaderpro.R
-import com.rejowan.pdfreaderpro.util.FileOperations
+import com.rejowan.pdfreaderpro.util.replaceFailureMessage
+import com.rejowan.pdfreaderpro.util.replaceOriginal
 import com.rejowan.pdfreaderpro.domain.repository.PdfToolsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,7 +156,7 @@ class RotateViewModel(
             val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             val renderer = PdfRenderer(fd)
 
-            for (i in 0 until minOf(pageCount, 50)) { // Limit to 50 pages for performance
+            for (i in 0 until minOf(pageCount, 50)) { // Thumbnails only, to bound memory
                 val page = renderer.openPage(i)
 
                 // Create higher quality thumbnail
@@ -188,6 +190,10 @@ class RotateViewModel(
             fd.close()
         } catch (e: Exception) {
             Timber.e(e, "Failed to generate thumbnails")
+        }
+        // A page without a picture must still be listed, or it is lost from the output.
+        for (i in pages.size until pageCount) {
+            pages.add(PageInfo(pageNumber = i + 1, thumbnail = null, currentRotation = 0, isSelected = false))
         }
         pages
     }
@@ -331,7 +337,7 @@ class RotateViewModel(
             val outputPath: String
             val tempPath: String?
 
-            if (currentState.overwriteOriginal) {
+            if (currentState.overwriteOriginal && !context.isAppCopy(sourceFile.path)) {
                 tempPath = "${context.cacheDir}/rotate_temp_${System.currentTimeMillis()}.pdf"
                 outputPath = sourceFile.path
             } else {
@@ -362,10 +368,10 @@ class RotateViewModel(
                 onSuccess = {
                     if (tempPath != null) {
                         try {
-                            FileOperations.replaceFile(context, File(tempPath), File(outputPath))
+                            pdfToolsRepository.replaceOriginal(context, File(tempPath), File(outputPath), sourceFile.pageCount)
                         } catch (e: Exception) {
                             Timber.e(e, "Failed to replace original file")
-                            _state.update { it.copy(isProcessing = false, error = context.getString(R.string.error_failed_replace_original)) }
+                            _state.update { it.copy(isProcessing = false, error = context.replaceFailureMessage(e)) }
                             return@launch
                         }
                     }
