@@ -1737,4 +1737,5 @@
         <item quantity="many">as %1$d comhad</item>
         <item quantity="other">as %1$d comhad</item>
     </plurals>
+    <string name="error_pages_left_behind">Níorbh fhéidir na leathanaigh a bhaint go hiomlán, mar sin níor sábháladh aon rud. Níor athraíodh an comhad bunaidh.</string>
 </resources>

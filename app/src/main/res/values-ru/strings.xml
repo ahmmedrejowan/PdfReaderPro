@@ -1709,4 +1709,5 @@
         <item quantity="many">из %1$d файлов</item>
         <item quantity="other">из %1$d файла</item>
     </plurals>
+    <string name="error_pages_left_behind">Не удалось полностью удалить страницы, поэтому ничего не сохранено. Исходный файл не изменён.</string>
 </resources>

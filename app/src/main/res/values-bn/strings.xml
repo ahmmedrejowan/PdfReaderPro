@@ -1653,4 +1653,5 @@
         <item quantity="one">মোট %1$d টি ফাইলের মধ্যে</item>
         <item quantity="other">মোট %1$d টি ফাইলের মধ্যে</item>
     </plurals>
+    <string name="error_pages_left_behind">পৃষ্ঠাগুলো পুরোপুরি সরানো যায়নি, তাই কিছুই সংরক্ষণ করা হয়নি। আপনার মূল ফাইল অপরিবর্তিত আছে।</string>
 </resources>

@@ -28,6 +28,7 @@ import com.itextpdf.layout.properties.TextAlignment
 import com.itextpdf.layout.properties.VerticalAlignment
 import kotlin.math.cos
 import kotlin.math.sin
+import com.rejowan.pdfreaderpro.R
 import com.rejowan.pdfreaderpro.domain.repository.PdfToolsRepository
 import com.rejowan.pdfreaderpro.util.ErrorUtils
 import kotlinx.coroutines.Dispatchers
@@ -104,8 +105,10 @@ class PdfToolsRepositoryImpl(
                     val validPages = selection.pages.filter { it in 1..totalPages }
                     if (validPages.isNotEmpty()) {
                         // PdfMerger.merge() requires a contiguous range, so we need to copy pages individually
-                        validPages.forEach { pageNum ->
-                            sourceDoc.copyPagesTo(pageNum, pageNum, pdfDoc)
+                        PageSelection(sourceDoc).copying(validPages) {
+                            validPages.forEach { pageNum ->
+                                sourceDoc.copyPagesTo(pageNum, pageNum, pdfDoc)
+                            }
                         }
                     }
                 }
@@ -115,10 +118,40 @@ class PdfToolsRepositoryImpl(
             }
 
             pdfDoc.close()
+            requireOnlySelected(selections, File(outputPath))
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Failed to merge PDFs with selection")
-            Result.failure(e)
+            Result.failure(explained(e))
+        }
+    }
+
+    /** Closes [sourceDoc] too if the check fails, since nothing more is read from it then. */
+    private fun requireOnly(selection: PageSelection, sourceDoc: PdfDocument, kept: List<Int>, file: File) {
+        try {
+            selection.requireOnly(kept, file)
+        } catch (e: IOException) {
+            sourceDoc.close()
+            throw e
+        }
+    }
+
+    private fun explained(e: Exception): Exception =
+        if (e is PagesLeftBehindException) IOException(context.getString(R.string.error_pages_left_behind), e) else e
+
+    private fun requireOnlySelected(selections: List<PdfToolsRepository.PdfPageSelection>, file: File) {
+        if (selections.all { it.pages == null }) return
+        // A document may be in the list twice, with different pages each time.
+        val opened = mutableListOf<PdfDocument>()
+        try {
+            val parts = selections.groupBy({ File(it.path).canonicalPath }, { it.pages }).map { (path, pages) ->
+                val source = PdfDocument(PdfReader(path)).also { opened += it }
+                val all = (1..source.numberOfPages).toList()
+                PageSelection(source) to pages.flatMap { it ?: all }
+            }
+            PageSelection.requireOnly(parts, file)
+        } finally {
+            opened.forEach { it.close() }
         }
     }
 
@@ -130,6 +163,7 @@ class PdfToolsRepositoryImpl(
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         try {
             val sourceDoc = PdfDocument(PdfReader(inputPath))
+            val selection = PageSelection(sourceDoc)
             val totalPages = sourceDoc.numberOfPages
             val createdFiles = mutableListOf<String>()
             val baseName = File(inputPath).nameWithoutExtension
@@ -139,8 +173,9 @@ class PdfToolsRepositoryImpl(
                 val outputPath = "$outputDir/${baseName}_part${index + 1}.pdf"
 
                 val destDoc = PdfDocument(PdfWriter(outputPath))
-                sourceDoc.copyPagesTo(start, end, destDoc)
+                selection.copying((start..end).toList()) { sourceDoc.copyPagesTo(start, end, destDoc) }
                 destDoc.close()
+                requireOnly(selection, sourceDoc, (start..end).toList(), File(outputPath))
 
                 createdFiles.add(outputPath)
                 onProgress((index + 1).toFloat() / ranges.size)
@@ -150,7 +185,7 @@ class PdfToolsRepositoryImpl(
             Result.success(createdFiles)
         } catch (e: Exception) {
             Timber.e(e, "Failed to split PDF")
-            Result.failure(e)
+            Result.failure(explained(e))
         }
     }
 
@@ -161,6 +196,7 @@ class PdfToolsRepositoryImpl(
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         try {
             val sourceDoc = PdfDocument(PdfReader(inputPath))
+            val selection = PageSelection(sourceDoc)
             val totalPages = sourceDoc.numberOfPages
             val createdFiles = mutableListOf<String>()
             val baseName = File(inputPath).nameWithoutExtension
@@ -168,8 +204,9 @@ class PdfToolsRepositoryImpl(
             for (pageNum in 1..totalPages) {
                 val outputPath = "$outputDir/${baseName}_page$pageNum.pdf"
                 val destDoc = PdfDocument(PdfWriter(outputPath))
-                sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
+                selection.copying(listOf(pageNum)) { sourceDoc.copyPagesTo(pageNum, pageNum, destDoc) }
                 destDoc.close()
+                requireOnly(selection, sourceDoc, listOf(pageNum), File(outputPath))
                 createdFiles.add(outputPath)
                 onProgress(pageNum.toFloat() / totalPages)
             }
@@ -178,7 +215,7 @@ class PdfToolsRepositoryImpl(
             Result.success(createdFiles)
         } catch (e: Exception) {
             Timber.e(e, "Failed to split PDF into pages")
-            Result.failure(e)
+            Result.failure(explained(e))
         }
     }
 
@@ -194,17 +231,20 @@ class PdfToolsRepositoryImpl(
             val sourceDoc = PdfDocument(PdfReader(inputPath))
             val destDoc = PdfDocument(PdfWriter(outputPath))
 
-            pages.forEachIndexed { index, pageNum ->
-                sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
-                onProgress((index + 1).toFloat() / pages.size)
+            val selection = PageSelection(sourceDoc)
+            selection.copying(pages) {
+                pages.forEachIndexed { index, pageNum ->
+                    sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
+                    onProgress((index + 1).toFloat() / pages.size)
+                }
             }
 
-            sourceDoc.close()
             destDoc.close()
+            sourceDoc.use { selection.requireOnly(pages, File(outputPath)) }
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Failed to extract pages")
-            Result.failure(e)
+            Result.failure(explained(e))
         }
     }
 
@@ -253,17 +293,20 @@ class PdfToolsRepositoryImpl(
             val sourceDoc = PdfDocument(PdfReader(inputPath))
             val destDoc = PdfDocument(PdfWriter(outputPath))
 
-            newOrder.forEachIndexed { index, pageNum ->
-                sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
-                onProgress((index + 1).toFloat() / newOrder.size)
+            val selection = PageSelection(sourceDoc)
+            selection.copying(newOrder) {
+                newOrder.forEachIndexed { index, pageNum ->
+                    sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
+                    onProgress((index + 1).toFloat() / newOrder.size)
+                }
             }
 
-            sourceDoc.close()
             destDoc.close()
+            sourceDoc.use { selection.requireOnly(newOrder, File(outputPath)) }
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Failed to reorder pages")
-            Result.failure(e)
+            Result.failure(explained(e))
         }
     }
 
@@ -691,13 +734,16 @@ class PdfToolsRepositoryImpl(
             // Create new PDF with only the pages to keep
             val destDoc = PdfDocument(PdfWriter(outputPath))
 
-            pagesToKeep.forEachIndexed { index, pageNum ->
-                sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
-                onProgress(0.3f + (0.6f * (index + 1) / pagesToKeep.size))
+            val selection = PageSelection(sourceDoc)
+            selection.copying(pagesToKeep) {
+                pagesToKeep.forEachIndexed { index, pageNum ->
+                    sourceDoc.copyPagesTo(pageNum, pageNum, destDoc)
+                    onProgress(0.3f + (0.6f * (index + 1) / pagesToKeep.size))
+                }
             }
 
-            sourceDoc.close()
             destDoc.close()
+            sourceDoc.use { selection.requireOnly(pagesToKeep, File(outputPath)) }
 
             onProgress(1f)
 
@@ -705,7 +751,7 @@ class PdfToolsRepositoryImpl(
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Failed to remove pages from PDF")
-            Result.failure(e)
+            Result.failure(explained(e))
         }
     }
 

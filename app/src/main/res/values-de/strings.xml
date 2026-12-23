@@ -1653,4 +1653,5 @@
         <item quantity="one">von %1$d Datei</item>
         <item quantity="other">von %1$d Dateien</item>
     </plurals>
+    <string name="error_pages_left_behind">Die Seiten konnten nicht vollständig entfernt werden, deshalb wurde nichts gespeichert. Die Originaldatei ist unverändert.</string>
 </resources>

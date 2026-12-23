@@ -1625,4 +1625,5 @@
     <plurals name="of_n_files">
         <item quantity="other">共 %1$d 个文件</item>
     </plurals>
+    <string name="error_pages_left_behind">无法彻底移除这些页面，因此未保存任何内容。原文件没有变化。</string>
 </resources>

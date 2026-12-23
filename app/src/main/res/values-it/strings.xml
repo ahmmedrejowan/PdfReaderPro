@@ -1653,4 +1653,5 @@
         <item quantity="one">di %1$d file</item>
         <item quantity="other">di %1$d file</item>
     </plurals>
+    <string name="error_pages_left_behind">Non è stato possibile rimuovere completamente le pagine, quindi non è stato salvato nulla. Il file originale è invariato.</string>
 </resources>

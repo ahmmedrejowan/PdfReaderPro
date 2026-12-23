@@ -1653,4 +1653,5 @@
         <item quantity="one">sur %1$d fichier</item>
         <item quantity="other">sur %1$d fichiers</item>
     </plurals>
+    <string name="error_pages_left_behind">Les pages n’ont pas pu être retirées entièrement, donc rien n’a été enregistré. Le fichier d’origine est inchangé.</string>
 </resources>

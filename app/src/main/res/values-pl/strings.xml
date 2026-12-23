@@ -1709,4 +1709,5 @@
         <item quantity="many">z %1$d plików</item>
         <item quantity="other">z %1$d pliku</item>
     </plurals>
+    <string name="error_pages_left_behind">Nie udało się całkowicie usunąć stron, więc nic nie zapisano. Oryginalny plik pozostał bez zmian.</string>
 </resources>

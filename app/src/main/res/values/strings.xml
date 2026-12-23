@@ -1792,4 +1792,5 @@
         <item quantity="one">of %1$d file</item>
         <item quantity="other">of %1$d files</item>
     </plurals>
+    <string name="error_pages_left_behind">The pages could not be removed completely, so nothing was saved. Your original file is unchanged.</string>
 </resources>
